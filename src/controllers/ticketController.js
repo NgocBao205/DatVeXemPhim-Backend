@@ -127,38 +127,85 @@ const ticketController = {
         }
     },
 
-    // 4. Bán vé tại quầy (Staff POS - Tiền mặt tại quầy)
+    // 4. Bán vé tại quầy (Staff POS - Hỗ trợ nhiều ghế, tính phụ thu VIP/Couple, Tiền mặt hoặc VietQR)
     staffSellTicket: async (req, res) => {
         try {
-            const { showtime_id, seat_id } = req.body;
+            const { showtime_id, seat_id, seat_ids, payment_method = 'Tiền mặt tại quầy' } = req.body;
             const staff_id = req.user.id;
 
-            // Lấy giá vé từ suất chiếu
-            const stRes = await pool.query('SELECT base_price FROM Showtimes WHERE id = $1', [showtime_id]);
+            const seatsList = Array.isArray(seat_ids) && seat_ids.length > 0
+                ? seat_ids
+                : (seat_id ? [seat_id] : []);
+
+            if (!showtime_id || seatsList.length === 0) {
+                return res.status(400).json({ message: "Thiếu thông tin suất chiếu hoặc ghế ngồi" });
+            }
+
+            const validPaymentMethod = (payment_method === 'VietQR') ? 'VietQR' : 'Tiền mặt tại quầy';
+
+            // Lấy giá vé gốc và room_id từ suất chiếu
+            const stRes = await pool.query('SELECT base_price, room_id FROM Showtimes WHERE id = $1', [showtime_id]);
             if (stRes.rows.length === 0) return res.status(404).json({ message: "Không tìm thấy suất chiếu" });
 
-            const base_price = stRes.rows[0].base_price;
+            const base_price = Number(stRes.rows[0].base_price);
+            const room_id = stRes.rows[0].room_id;
 
-            // Chốt vé ngay vào DB với phương thức tiền mặt
-            const ticketRes = await pool.query(
-                `INSERT INTO Tickets (user_id, showtime_id, seat_id, total_price, payment_method, status)
-                 VALUES ($1, $2, $3, $4, 'Tiền mặt tại quầy', 'Đã xác nhận vào rạp') RETURNING *`,
-                [staff_id, showtime_id, seat_id, base_price]
+            // Kiểm tra ghế đã bán chưa
+            const checkSold = await pool.query(
+                `SELECT seat_id FROM Tickets 
+                 WHERE showtime_id = $1 AND seat_id = ANY($2) AND status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')`,
+                [showtime_id, seatsList]
+            );
+            if (checkSold.rows.length > 0) {
+                return res.status(409).json({ message: "Một số ghế đã có người mua trước đó!" });
+            }
+
+            // Lấy chi tiết loại ghế để tính phụ thu
+            const seatsDetailRes = await pool.query(
+                `SELECT id, row_letter, seat_number, type FROM Seats WHERE room_id = $1 AND id = ANY($2)`,
+                [room_id, seatsList]
             );
 
-            // Xóa khóa Redis nếu có
-            const lockKey = `lock:showtime_${showtime_id}:seat_${seat_id}`;
-            await redis.del(lockKey);
+            const crypto = require('crypto');
+            const randomCode = crypto.randomBytes(3).toString('hex').toUpperCase();
+            const baseBookingCode = `POS${Date.now().toString().slice(-6)}${randomCode}`;
 
-            // Bắn Socket.IO cập nhật tức thì màn hình khách hàng online
             const io = req.app.get('socketio');
-            if (io) {
-                io.emit('seat_sold', { showtime_id, seat_id, status: 'sold' });
+            const createdTickets = [];
+            let totalAmount = 0;
+
+            for (const sId of seatsList) {
+                const sObj = seatsDetailRes.rows.find(r => r.id === Number(sId));
+                let seatPrice = base_price;
+                if (sObj) {
+                    if (sObj.type === 'VIP') seatPrice += 15000;
+                    else if (sObj.type === 'Couple') seatPrice += 30000;
+                }
+                totalAmount += seatPrice;
+
+                const ticketBookingCode = seatsList.length > 1 ? `${baseBookingCode}-${sId}` : baseBookingCode;
+
+                const ticketRes = await pool.query(
+                    `INSERT INTO Tickets (booking_code, user_id, showtime_id, seat_id, total_price, payment_method, status)
+                     VALUES ($1, $2, $3, $4, $5, $6, 'Đã xác nhận vào rạp') RETURNING *`,
+                    [ticketBookingCode, staff_id, showtime_id, sId, seatPrice, validPaymentMethod]
+                );
+                createdTickets.push(ticketRes.rows[0]);
+
+                // Xóa khóa Redis nếu có
+                await redis.del(`lock:showtime_${showtime_id}:seat_${sId}`);
+
+                // Bắn Socket.IO cập nhật tức thì màn hình khách hàng online
+                if (io) {
+                    io.emit('seat_sold', { showtime_id, seat_id: sId, status: 'sold' });
+                }
             }
 
             res.status(201).json({
                 message: "Xuất vé tại quầy thành công!",
-                ticket: ticketRes.rows[0]
+                booking_code: baseBookingCode,
+                total_amount: totalAmount,
+                tickets: createdTickets
             });
         } catch (error) {
             console.error("Lỗi bán vé tại quầy:", error);
@@ -166,22 +213,57 @@ const ticketController = {
         }
     },
 
-    // 5. Xác nhận vé vào rạp (Staff scan vé)
+    // 5. Tra cứu vé theo booking_code hoặc ID (Dành cho Staff Soát vé)
+    lookupTicket: async (req, res) => {
+        try {
+            const { code } = req.params;
+            const cleanCode = code.trim();
+
+            const result = await pool.query(
+                `SELECT t.id, t.booking_code, t.total_price, t.payment_method, t.status, t.created_at,
+                        u.full_name as customer_name, u.email as customer_email, u.phone as customer_phone,
+                        s.start_time, s.end_time,
+                        m.title as movie_title, m.poster_url, m.duration,
+                        r.name as room_name,
+                        st.row_letter, st.seat_number, st.type as seat_type
+                 FROM Tickets t
+                 LEFT JOIN Users u ON t.user_id = u.id
+                 JOIN Showtimes s ON t.showtime_id = s.id
+                 JOIN Movies m ON s.movie_id = m.id
+                 JOIN Rooms r ON s.room_id = r.id
+                 LEFT JOIN Seats st ON t.seat_id = st.id
+                 WHERE t.booking_code ILIKE $1 OR t.id::text = $2
+                 ORDER BY t.id DESC`,
+                [cleanCode, cleanCode.replace(/^CINE-/i, '')]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(404).json({ message: `Không tìm thấy vé nào với mã "${cleanCode}"!` });
+            }
+
+            res.status(200).json({ ticket: result.rows[0] });
+        } catch (error) {
+            console.error("Lỗi tra cứu vé:", error);
+            res.status(500).json({ message: "Lỗi máy chủ nội bộ" });
+        }
+    },
+
+    // 6. Xác nhận vé vào rạp (Staff scan vé)
     verifyTicketEntry: async (req, res) => {
         try {
             const { id } = req.params;
             const result = await pool.query(
                 `UPDATE Tickets SET status = 'Đã xác nhận vào rạp' 
-                 WHERE id = $1 AND status = 'Đã thanh toán' RETURNING *`,
+                 WHERE (id::text = $1 OR booking_code ILIKE $1) AND status = 'Đã thanh toán' RETURNING *`,
                 [id]
             );
 
             if (result.rows.length === 0) {
-                return res.status(400).json({ message: "Vé không hợp lệ hoặc đã vào rạp từ trước!" });
+                return res.status(400).json({ message: "Vé không hợp lệ, đã hủy hoặc đã xác nhận vào rạp từ trước!" });
             }
 
             res.status(200).json({
-                message: "Xác nhận vào rạp thành công!",
+                message: "Xác nhận khách vào rạp thành công!",
                 ticket: result.rows[0]
             });
         } catch (error) {

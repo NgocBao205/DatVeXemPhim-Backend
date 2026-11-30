@@ -37,9 +37,14 @@ const reviewController = {
                 const aiResponse = await axios.post('http://localhost:8000/api/ai/check-spoiler', {
                     content: content
                 });
-                is_spoiler = aiResponse.data.is_spoiler;
+                if (aiResponse.data.is_toxic) {
+                    return res.status(400).json({
+                        message: "Bình luận của bạn chứa ngôn từ không phù hợp hoặc vi phạm tiêu chuẩn cộng đồng CINEVIE nên đã bị từ chối."
+                    });
+                }
+                is_spoiler = Boolean(aiResponse.data.is_spoiler);
             } catch (aiError) {
-                console.error("⚠️ Máy chủ AI Python đang bận. Fallback: Cho phép đăng bình luận.");
+                console.error("⚠️ Máy chủ AI Python (port 8000) đang bận. Fallback: Cho phép đăng bình luận.", aiError.message);
             }
 
             const newReview = await pool.query(

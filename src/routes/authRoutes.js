@@ -24,4 +24,9 @@ router.get('/profile', authMiddleware.verifyToken, (req, res) => {
     });
 });
 
+// Cập nhật hồ sơ cá nhân, Đổi mật khẩu & Cập nhật Avatar (Yêu cầu đăng nhập)
+router.put('/profile', authMiddleware.verifyToken, authController.updateProfile);
+router.put('/change-password', authMiddleware.verifyToken, authController.changePassword);
+router.put('/avatar', authMiddleware.verifyToken, authController.updateAvatar);
+
 module.exports = router;

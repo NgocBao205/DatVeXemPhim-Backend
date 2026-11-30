@@ -127,7 +127,7 @@ const authController = {
 
             const validPassword = await bcrypt.compare(password, currentUser.password_hash);
             if (!validPassword) {
-                return res.status(400).json({ message: "Mật khẩu không chính xác!" });
+                return res.status(400).json({ message: "Tài khoản hoặc mật khẩu không chính xác!" });
             }
 
             if (portal === 'client' && currentUser.role === 'Admin') {
@@ -139,7 +139,7 @@ const authController = {
 
             if (portal === 'admin' && currentUser.role !== 'Admin') {
                 return res.status(403).json({
-                    message: "Truy cập bị từ chối: Cổng này chỉ dành riêng cho tài khoản Quản Trị Viên (Admin)!"
+                    message: "Truy cập bị từ chối: Cổng này chỉ dành riêng cho tài khoản quản trị viên!"
                 });
             }
 
@@ -409,6 +409,136 @@ const authController = {
         } catch (error) {
             console.error("Lỗi gửi email liên hệ:", error);
             res.status(500).json({ message: "Lỗi máy chủ khi gửi email liên hệ" });
+        }
+    },
+
+    // 7. Cập nhật thông tin hồ sơ cá nhân (Họ tên, Số điện thoại, Ngày sinh)
+    updateProfile: async (req, res) => {
+        try {
+            const userId = req.user.id;
+            const { full_name, phone, date_of_birth } = req.body;
+
+            if (!full_name || full_name.trim().length < 2) {
+                return res.status(400).json({ message: "Họ và tên phải có ít nhất 2 ký tự!" });
+            }
+
+            if (phone) {
+                const phoneRegex = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
+                if (!phoneRegex.test(phone.trim())) {
+                    return res.status(400).json({ message: "Số điện thoại không đúng chuẩn 10 chữ số Việt Nam!" });
+                }
+            }
+
+            if (date_of_birth) {
+                const birth = new Date(date_of_birth);
+                const today = new Date();
+                if (birth > today) {
+                    return res.status(400).json({ message: "Ngày sinh không thể nằm trong tương lai!" });
+                }
+                const age = today.getFullYear() - birth.getFullYear();
+                if (age < 6) {
+                    return res.status(400).json({ message: "Thành viên phải từ đủ 6 tuổi trở lên!" });
+                }
+            }
+
+            const result = await pool.query(
+                `UPDATE Users 
+                 SET full_name = $1, phone = $2, date_of_birth = $3 
+                 WHERE id = $4 
+                 RETURNING id, full_name, email, phone, date_of_birth, avatar_url, role, loyalty_points`,
+                [full_name.trim(), phone ? phone.trim() : null, date_of_birth || null, userId]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(404).json({ message: "Không tìm thấy tài khoản!" });
+            }
+
+            res.status(200).json({
+                message: "Cập nhật thông tin cá nhân thành công!",
+                user: result.rows[0]
+            });
+        } catch (error) {
+            console.error("Lỗi cập nhật hồ sơ:", error);
+            res.status(500).json({ message: "Lỗi máy chủ khi cập nhật thông tin" });
+        }
+    },
+
+    // 8. Đổi mật khẩu (Yêu cầu mật khẩu hiện tại + Rate Limit 5 phút/lần qua Redis)
+    changePassword: async (req, res) => {
+        try {
+            const userId = req.user.id;
+            const { current_password, new_password } = req.body;
+
+            if (!current_password || !new_password) {
+                return res.status(400).json({ message: "Vui lòng nhập đầy đủ mật khẩu hiện tại và mật khẩu mới!" });
+            }
+
+            if (new_password.length < 8) {
+                return res.status(400).json({ message: "Mật khẩu mới phải chứa ít nhất 8 ký tự!" });
+            }
+
+            const specialCharRegex = /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/;
+            if (!specialCharRegex.test(new_password)) {
+                return res.status(400).json({ message: "Mật khẩu mới phải chứa ít nhất 1 ký tự đặc biệt!" });
+            }
+
+            // Kiểm tra giới hạn tần suất đổi mật khẩu (5 phút / lần)
+            const rateLimitKey = `pwd_change_limit:${userId}`;
+            const recentChange = await redis.get(rateLimitKey);
+            if (recentChange) {
+                return res.status(429).json({ message: "Bạn vừa đổi mật khẩu gần đây. Vui lòng đợi 5 phút trước khi thực hiện lại!" });
+            }
+
+            const userRes = await pool.query('SELECT password_hash FROM Users WHERE id = $1', [userId]);
+            if (userRes.rows.length === 0) {
+                return res.status(404).json({ message: "Không tìm thấy tài khoản!" });
+            }
+
+            const isMatch = await bcrypt.compare(current_password, userRes.rows[0].password_hash);
+            if (!isMatch) {
+                return res.status(400).json({ message: "Mật khẩu hiện tại không chính xác!" });
+            }
+
+            const salt = await bcrypt.genSalt(10);
+            const newHash = await bcrypt.hash(new_password, salt);
+
+            await pool.query('UPDATE Users SET password_hash = $1 WHERE id = $2', [newHash, userId]);
+            await redis.set(rateLimitKey, '1', { ex: 300 });
+
+            res.status(200).json({ message: "Đổi mật khẩu thành công!" });
+        } catch (error) {
+            console.error("Lỗi đổi mật khẩu:", error);
+            res.status(500).json({ message: "Lỗi máy chủ khi đổi mật khẩu" });
+        }
+    },
+
+    // 9. Cập nhật URL ảnh đại diện (Avatar) sau khi upload lên Cloudinary
+    updateAvatar: async (req, res) => {
+        try {
+            const userId = req.user.id;
+            const { avatar_url } = req.body;
+
+            if (!avatar_url || !avatar_url.startsWith('http')) {
+                return res.status(400).json({ message: "Đường dẫn ảnh đại diện không hợp lệ!" });
+            }
+
+            const result = await pool.query(
+                `UPDATE Users SET avatar_url = $1 WHERE id = $2 
+                 RETURNING id, full_name, email, phone, date_of_birth, avatar_url, role, loyalty_points`,
+                [avatar_url, userId]
+            );
+
+            if (result.rows.length === 0) {
+                return res.status(404).json({ message: "Không tìm thấy tài khoản!" });
+            }
+
+            res.status(200).json({
+                message: "Cập nhật ảnh đại diện thành công!",
+                user: result.rows[0]
+            });
+        } catch (error) {
+            console.error("Lỗi cập nhật avatar:", error);
+            res.status(500).json({ message: "Lỗi máy chủ khi cập nhật ảnh đại diện" });
         }
     }
 };

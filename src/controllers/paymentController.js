@@ -3,10 +3,10 @@ const redis = require('../config/redis');
 const crypto = require('crypto'); // Thư viện mã hóa có sẵn của Node.js
 
 const paymentController = {
-    // 1. API Khởi tạo thanh toán VietQR / VNPAY (Hỗ trợ 1 hoặc nhiều ghế)
+    // 1. API Khởi tạo thanh toán VietQR (Hỗ trợ 1 hoặc nhiều ghế + Dùng điểm thưởng)
     createPayment: async (req, res) => {
         try {
-            const { showtime_id, seat_id, seat_ids, payment_method } = req.body;
+            const { showtime_id, seat_id, seat_ids, payment_method, use_points } = req.body;
             const user_id = req.user.id;
 
             const seatsList = Array.isArray(seat_ids) && seat_ids.length > 0 
@@ -52,6 +52,18 @@ const paymentController = {
                 total_amount += seatPrice;
             });
 
+            // Tính giảm giá bằng điểm tích lũy (1 điểm = 1đ, giảm tối đa 30% giá vé)
+            let points_used = 0;
+            let final_amount = total_amount;
+
+            if (use_points) {
+                const userRes = await pool.query('SELECT COALESCE(loyalty_points, 0) as loyalty_points FROM Users WHERE id = $1', [user_id]);
+                const currentPoints = parseInt(userRes.rows[0]?.loyalty_points || 0, 10);
+                const maxDiscount = Math.floor(total_amount * 0.3);
+                points_used = Math.min(currentPoints, maxDiscount);
+                final_amount = Math.max(0, total_amount - points_used);
+            }
+
             // Sinh mã booking code bảo mật cao chuẩn hệ thống rạp: CNV + Timestamp + 4 ký tự ngẫu nhiên
             const randomCode = crypto.randomBytes(3).toString('hex').toUpperCase();
             const bookingCode = `CNV${Date.now().toString().slice(-6)}${randomCode}`;
@@ -61,23 +73,26 @@ const paymentController = {
             const ACCOUNT_NO = "1040346083"; 
             const ACCOUNT_NAME = "TRAN NGOC BAO";
 
-            // Tạo link ảnh VietQR động chuẩn Napas 247
-            const qrUrl = `https://img.vietqr.io/image/${BANK_ID}-${ACCOUNT_NO}-compact2.png?amount=${total_amount}&addInfo=${bookingCode}&accountName=${encodeURIComponent(ACCOUNT_NAME)}`;
+            // Tạo link ảnh VietQR động chuẩn Napas 247 theo số tiền thực trả
+            const qrUrl = `https://img.vietqr.io/image/${BANK_ID}-${ACCOUNT_NO}-compact2.png?amount=${final_amount}&addInfo=${bookingCode}&accountName=${encodeURIComponent(ACCOUNT_NAME)}`;
 
             // Ký số bảo mật HMAC SHA-256
             const secretKey = process.env.JWT_SECRET || 'MahoaToken$?';
-            const rawData = `showtime_id=${showtime_id}&seat_ids=${seatsList.join(',')}&amount=${total_amount}&bookingCode=${bookingCode}`;
+            const rawData = `showtime_id=${showtime_id}&seat_ids=${seatsList.join(',')}&amount=${final_amount}&points_used=${points_used}&bookingCode=${bookingCode}`;
             const signature = crypto.createHmac('sha256', secretKey).update(rawData).digest('hex');
 
             res.status(200).json({
                 message: "Tạo thông tin thanh toán VietQR thành công!",
                 booking_code: bookingCode,
                 qr_url: qrUrl,
+                original_amount: total_amount,
+                points_used: points_used,
+                final_amount: final_amount,
                 bank_info: {
                     bank: "Vietcombank (Ngân hàng Ngoại Thương)",
                     account_no: ACCOUNT_NO,
                     account_name: ACCOUNT_NAME,
-                    amount: total_amount,
+                    amount: final_amount,
                     content: bookingCode
                 },
                 movie_title: showtimeRes.rows[0].movie_title,
@@ -87,7 +102,8 @@ const paymentController = {
                     user_id,
                     showtime_id,
                     seat_ids: seatsList,
-                    amount: total_amount,
+                    amount: final_amount,
+                    points_used: points_used,
                     booking_code: bookingCode,
                     payment_method: payment_method || 'VietQR',
                     signature: signature
@@ -102,7 +118,7 @@ const paymentController = {
     // 2. API Webhook / Xác nhận thanh toán (Chốt vé vào DB và xóa Redis Lock)
     webhookIPN: async (req, res) => {
         try {
-            const { user_id, showtime_id, seat_id, seat_ids, amount, booking_code, payment_method, signature } = req.body;
+            const { user_id, showtime_id, seat_id, seat_ids, amount, points_used = 0, booking_code, payment_method, signature } = req.body;
 
             const seatsList = Array.isArray(seat_ids) && seat_ids.length > 0 
                 ? seat_ids 
@@ -110,7 +126,7 @@ const paymentController = {
 
             // BƯỚC 1: BẢO MẬT - ĐỐI CHIẾU CHỮ KÝ (HMAC SHA-256)
             const secretKey = process.env.JWT_SECRET || 'MahoaToken$?';
-            const rawData = `showtime_id=${showtime_id}&seat_ids=${seatsList.join(',')}&amount=${amount}&bookingCode=${booking_code}`;
+            const rawData = `showtime_id=${showtime_id}&seat_ids=${seatsList.join(',')}&amount=${amount}&points_used=${points_used}&bookingCode=${booking_code}`;
             const serverSignature = crypto.createHmac('sha256', secretKey).update(rawData).digest('hex');
 
             if (serverSignature !== signature) {
@@ -122,11 +138,11 @@ const paymentController = {
             const createdTicketIds = [];
             const pricePerSeat = Math.round(Number(amount) / seatsList.length);
 
-            // Map payment_method về các giá trị hợp lệ trong Check Constraint: 'Tiền mặt tại quầy', 'VNPAY', 'MoMo'
-            const validPaymentMethod = (payment_method === 'MoMo') ? 'MoMo' : 'VNPAY';
+            // Chỉ chấp nhận 'VietQR' hoặc 'Tiền mặt tại quầy' theo Check Constraint mới của CSDL
+            const validPaymentMethod = (payment_method === 'Tiền mặt tại quầy') ? 'Tiền mặt tại quầy' : 'VietQR';
 
             for (const sId of seatsList) {
-                // Mỗi vé có booking_code duy nhất nếu đặt nhiều ghế (ví dụ: CNV84920-1, CNV84920-2)
+                // Mỗi vé có booking_code duy nhất nếu đặt nhiều ghế (ví dụ: CNV84920-95, CNV84920-96)
                 const ticketBookingCode = seatsList.length > 1 ? `${booking_code}-${sId}` : booking_code;
 
                 const insertTicket = await pool.query(
@@ -149,20 +165,32 @@ const paymentController = {
                 }
             }
 
-            // TÍCH ĐIỂM THƯỞNG CINEVIE REWARDS: 1.000đ được 1 điểm
-            const pointsEarned = Math.floor(Number(amount) / 1000);
-            if (pointsEarned > 0) {
-                await pool.query(
-                    `UPDATE Users SET loyalty_points = COALESCE(loyalty_points, 0) + $1 WHERE id = $2`,
-                    [pointsEarned, user_id]
+            // BƯỚC 3: XỬ LÝ ĐIỂM THƯỞNG (Chỉ áp dụng cho khách đặt online qua VietQR)
+            // Quy tắc: Mỗi 100đ thực trả sau giảm giá đổi được 1 điểm
+            const pointsDeducted = Math.max(0, parseInt(points_used, 10) || 0);
+            const pointsEarned = validPaymentMethod === 'VietQR' ? Math.floor(Number(amount) / 100) : 0;
+
+            let newLoyaltyPoints = null;
+            if (user_id) {
+                const updatePtsRes = await pool.query(
+                    `UPDATE Users 
+                     SET loyalty_points = GREATEST(0, COALESCE(loyalty_points, 0) - $1) + $2 
+                     WHERE id = $3 
+                     RETURNING loyalty_points`,
+                    [pointsDeducted, pointsEarned, user_id]
                 );
+                if (updatePtsRes.rows.length > 0) {
+                    newLoyaltyPoints = updatePtsRes.rows[0].loyalty_points;
+                }
             }
 
             res.status(200).json({ 
                 message: "Xác nhận giao dịch thành công! Vé đã được xuất.",
                 booking_code: booking_code,
                 ticket_ids: createdTicketIds,
-                points_earned: pointsEarned
+                points_used: pointsDeducted,
+                points_earned: pointsEarned,
+                new_loyalty_points: newLoyaltyPoints
             });
 
         } catch (error) {
