@@ -68,10 +68,10 @@ const paymentController = {
             const randomCode = crypto.randomBytes(3).toString('hex').toUpperCase();
             const bookingCode = `CNV${Date.now().toString().slice(-6)}${randomCode}`;
 
-            // Thông tin tài khoản ngân hàng Vietcombank chính thức của rạp
-            const BANK_ID = "VCB"; // Ngân hàng Vietcombank (Napas code: 970436)
-            const ACCOUNT_NO = "1040346083"; 
-            const ACCOUNT_NAME = "TRAN NGOC BAO";
+            // Thông tin tài khoản ngân hàng đọc từ biến môi trường .env
+            const BANK_ID = process.env.VIETQR_BANK_ID || "VCB";
+            const ACCOUNT_NO = process.env.VIETQR_ACCOUNT_NO || "";
+            const ACCOUNT_NAME = process.env.VIETQR_ACCOUNT_NAME || "RAP CHIEU PHIM CINEVIE";
 
             // Tạo link ảnh VietQR động chuẩn Napas 247 theo số tiền thực trả
             const qrUrl = `https://img.vietqr.io/image/${BANK_ID}-${ACCOUNT_NO}-compact2.png?amount=${final_amount}&addInfo=${bookingCode}&accountName=${encodeURIComponent(ACCOUNT_NAME)}`;
