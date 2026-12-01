@@ -4,12 +4,13 @@ const axios = require('axios');
 const chatController = {
     askChatbot: async (req, res) => {
         try {
-            const { question } = req.body;
+            // 1. Nhận thêm mảng history từ Frontend gửi lên
+            const { question, history } = req.body;
             if (!question || !question.trim()) {
                 return res.status(400).json({ message: "Vui lòng nhập câu hỏi!" });
             }
 
-            // 1. Lấy danh sách phim đang chiếu & sắp chiếu từ PostgreSQL (kèm ID)
+            // 2. Lấy danh sách phim đang chiếu & sắp chiếu từ PostgreSQL (kèm ID)
             const movieRes = await pool.query(
                 `SELECT id, title, duration, age_rating, status, vote_average 
                  FROM Movies 
@@ -17,7 +18,7 @@ const chatController = {
                  ORDER BY id DESC`
             );
 
-            // 2. Lấy lịch chiếu sắp tới kèm số ghế còn trống thực tế (kèm ID suất chiếu)
+            // 3. Lấy lịch chiếu sắp tới kèm số ghế còn trống thực tế (kèm ID suất chiếu)
             const showtimeRes = await pool.query(
                 `SELECT s.id, m.title as movie_title, r.name as room_name, r.capacity,
                         s.start_time, s.base_price,
@@ -54,10 +55,11 @@ const chatController = {
                 });
             }
 
-            // 3. Gọi sang Microservice AI Python (port 8000)
+            // 4. Gọi sang Microservice AI Python (port 8000) kèm theo history
             const aiResponse = await axios.post('http://localhost:8000/api/ai/chat', {
                 question: question,
-                context_data: dynamicContext
+                context_data: dynamicContext,
+                history: Array.isArray(history) ? history : []
             });
 
             res.status(200).json({

@@ -10,7 +10,7 @@ const showtimeController = {
                  FROM Showtimes s
                  JOIN Rooms r ON s.room_id = r.id
                  JOIN Movies m ON s.movie_id = m.id
-                 WHERE s.movie_id = $1 AND s.start_time >= NOW() - INTERVAL '15 minutes' AND s.status != 'Hủy'
+                 WHERE s.movie_id = $1 AND s.status IN ('Sắp chiếu', 'Đang chiếu')
                  ORDER BY s.start_time ASC`,
                 [movieId]
             );
