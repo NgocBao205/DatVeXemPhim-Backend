@@ -14,7 +14,18 @@ const movieController = {
                     COALESCE(json_agg(DISTINCT a.name) FILTER (WHERE a.name IS NOT NULL), '[]') as actors,
                     COUNT(DISTINCT r.id) as review_count,
                     COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0.0) as user_rating,
-                    EXISTS (SELECT 1 FROM Showtimes st WHERE st.movie_id = m.id) as has_showtimes
+                    EXISTS (
+                        SELECT 1 FROM Showtimes st 
+                        WHERE st.movie_id = m.id AND st.status IN ('Sắp chiếu', 'Đang chiếu')
+                    ) as has_showtimes,
+                    COALESCE((
+                        SELECT SUM(tk.total_price)
+                        FROM Showtimes st2
+                        JOIN Tickets tk ON st2.id = tk.showtime_id
+                        WHERE st2.movie_id = m.id
+                          AND tk.status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
+                          AND tk.created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh') - INTERVAL '7 days'
+                    ), 0) as revenue_7d
                 FROM Movies m
                 LEFT JOIN Movie_Genres mg ON m.id = mg.movie_id
                 LEFT JOIN Genres g ON mg.genre_id = g.id
@@ -91,7 +102,18 @@ const movieController = {
                     COALESCE(json_agg(DISTINCT g.name) FILTER (WHERE g.name IS NOT NULL), '[]') as genres,
                     COUNT(DISTINCT r.id) as review_count,
                     COALESCE(ROUND(AVG(r.rating)::numeric, 1), 0.0) as user_rating,
-                    EXISTS (SELECT 1 FROM Showtimes st WHERE st.movie_id = m.id) as has_showtimes
+                    EXISTS (
+                        SELECT 1 FROM Showtimes st 
+                        WHERE st.movie_id = m.id AND st.status IN ('Sắp chiếu', 'Đang chiếu')
+                    ) as has_showtimes,
+                    COALESCE((
+                        SELECT SUM(tk.total_price)
+                        FROM Showtimes st2
+                        JOIN Tickets tk ON st2.id = tk.showtime_id
+                        WHERE st2.movie_id = m.id
+                          AND tk.status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
+                          AND tk.created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh') - INTERVAL '7 days'
+                    ), 0) as revenue_7d
                  FROM Movies m
                  LEFT JOIN Movie_Genres mg ON m.id = mg.movie_id
                  LEFT JOIN Genres g ON mg.genre_id = g.id
