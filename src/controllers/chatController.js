@@ -41,7 +41,10 @@ const chatController = {
             } else {
                 movieRes.rows.forEach(m => {
                     const poster = m.poster_url || fallbackPoster;
-                    dynamicContext += `- Tên phim: "${m.title}" | Poster: ${poster} | Trạng thái: ${m.status} | Thời lượng: ${m.duration} phút | Giới hạn tuổi: ${m.age_rating || 'P'} | Điểm TMDB: ${m.vote_average || 'N/A'} | Link phim: /movie/${m.id}\n`;
+                    const tmdbScore = (m.vote_average !== null && Number(m.vote_average) > 0)
+                        ? Number(m.vote_average).toFixed(1)
+                        : 'Chưa có';
+                    dynamicContext += `- Tên phim: "${m.title}" | Poster: ${poster} | Trạng thái: ${m.status} | Thời lượng: ${m.duration} phút | Giới hạn tuổi: ${m.age_rating || 'P'} | Điểm TMDB: ${tmdbScore} | Link phim: /movie/${m.id}\n`;
                 });
             }
 
