@@ -10,7 +10,7 @@ const EXPLICIT_TOXIC_WORDS = [
 const hasLocalToxicKeyword = (text) => {
     const normalized = text.toLowerCase().trim();
     return EXPLICIT_TOXIC_WORDS.some((kw) => {
-        // Dùng ranh giới từ để tránh chặn nhầm từ hợp lệ (vd: "đm" không khớp nhầm từ khác)
+        // Dùng ranh giới từ để tránh chặn nhầm từ hợp lệ
         const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const regex = new RegExp(`(^|\\s|[.,!?;:'"()\\[\\]])${escaped}($|\\s|[.,!?;:'"()\\[\\]])`, 'i');
         return regex.test(normalized);
