@@ -1,47 +1,59 @@
 const { Pool } = require('pg');
 require('dotenv').config();
 
-// Khởi tạo Connection Pool tối ưu cho Supabase Transaction Pooler (Cổng 6543)
-// Lưu ý đối với Transaction Pooler: Các kết nối được Supabase thu hồi/tái cấp liên tục
-// Cần để pool tự động tạo mới kết nối khi cần và đóng kết nối cũ nhanh chóng (max: 20, idleTimeoutMillis: 1000)
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: {
         rejectUnauthorized: false
     },
-    max: 20,
-    idleTimeoutMillis: 2000, // Đóng kết nối idle sau 2s để tránh giữ stale socket bị Supabase đóng
-    connectionTimeoutMillis: 5000,
-    allowExitOnIdle: true
+    max: 10, // Giới hạn 10 kết nối đồng thời để tránh quá tải Supabase Free Tier
+    idleTimeoutMillis: 30000, // Giữ kết nối ấm trong 30s thay vì đóng sau 2s
+    connectionTimeoutMillis: 20000, // Tăng timeout lên 20s để đủ thời gian bắt tay SSL
+    keepAlive: true, // Giữ TCP socket không bị firewall/ISP ngắt ngầm
+    keepAliveInitialDelayMillis: 10000
 });
 
-// Bắt lỗi rớt kết nối bất ngờ ở mức Pool để ngăn unhandled socket error
-pool.on('error', (err, client) => {
-    // Supabase Transaction Pooler ngắt kết nối idle là hành vi thông thường của PgBouncer
-    if (err.code === 'ECONNRESET' || err.message.includes('ECONNRESET')) {
-        return; // Bỏ qua log spam vì Pool sẽ tự động mở kết nối mới khi có query tiếp theo
+pool.on('error', (err) => {
+    if (
+        err.code === 'ECONNRESET' ||
+        err.message.includes('ECONNRESET') ||
+        err.message.includes('Connection terminated')
+    ) {
+        return;
     }
     console.error('Lỗi kết nối PostgreSQL Pool:', err.message);
 });
 
-// Helper thực thi query tự động thử lại 1 lần nếu gặp socket reset do stale connection
+// Tự động retry 1 lần khi gặp lỗi rớt kết nối hoặc timeout từ Supabase Pooler
+const originalQuery = pool.query.bind(pool);
 const queryWithRetry = async (text, params) => {
     try {
-        return await pool.query(text, params);
+        return await originalQuery(text, params);
     } catch (err) {
-        if (err.code === 'ECONNRESET' || err.message.includes('ECONNRESET')) {
-            return await pool.query(text, params);
+        const isTransientError =
+            err.code === 'ECONNRESET' ||
+            err.code === 'ETIMEDOUT' ||
+            err.message?.includes('ECONNRESET') ||
+            err.message?.includes('Connection terminated');
+
+        if (isTransientError) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            return await originalQuery(text, params);
         }
         throw err;
     }
 };
 
-// Kiểm tra kết nối ban đầu
-pool.query('SELECT 1').then(() => {
-    console.log('Đã kết nối thành công đến PostgreSQL (Supabase Pooler)!');
-}).catch(err => {
-    console.error('Lỗi kết nối CSDL ban đầu:', err.message);
-});
-
+// Áp dụng cơ chế tự thử lại cho toàn bộ lệnh pool.query() trong các controller
+pool.query = queryWithRetry;
 pool.queryWithRetry = queryWithRetry;
+
+pool.query('SELECT 1')
+    .then(() => {
+        console.log('Đã kết nối thành công đến PostgreSQL (Supabase Pooler)!');
+    })
+    .catch((err) => {
+        console.error('Lỗi kết nối CSDL ban đầu:', err.message);
+    });
+
 module.exports = pool;
