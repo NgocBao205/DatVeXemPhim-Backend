@@ -116,7 +116,7 @@ const authController = {
             const cleanEmail = email.trim().toLowerCase();
             const userRes = await pool.query('SELECT * FROM Users WHERE email = $1', [cleanEmail]);
             if (userRes.rows.length === 0) {
-                return res.status(404).json({ message: "Không tìm thấy tài khoản với email này!" });
+                return res.status(404).json({ message: "Tài khoản hoặc mật khẩu không chính xác!" });
             }
 
             const currentUser = userRes.rows[0];
