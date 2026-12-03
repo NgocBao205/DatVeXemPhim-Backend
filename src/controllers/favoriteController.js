@@ -35,34 +35,37 @@ const favoriteController = {
     toggleFavorite: async (req, res) => {
         try {
             const userId = req.user.id;
-            const { movieId } = req.params;
+            const movieId = parseInt(req.params.movieId, 10);
 
-            const check = await (pool.queryWithRetry || pool.query.bind(pool))(
-                'SELECT 1 FROM Favorite_Movies WHERE user_id = $1 AND movie_id = $2',
+            if (isNaN(movieId)) {
+                return res.status(400).json({ message: "ID phim không hợp lệ!" });
+            }
+
+            // Bước 1: Thử xóa trước. Nếu xóa được (rowCount > 0) nghĩa là trước đó đã thích -> Bỏ thích
+            const deleteRes = await pool.query(
+                'DELETE FROM Favorite_Movies WHERE user_id = $1 AND movie_id = $2 RETURNING 1',
                 [userId, movieId]
             );
 
-            if (check.rows.length > 0) {
-                // Đã thích -> Bỏ thích
-                await (pool.queryWithRetry || pool.query.bind(pool))(
-                    'DELETE FROM Favorite_Movies WHERE user_id = $1 AND movie_id = $2',
-                    [userId, movieId]
-                );
+            if (deleteRes.rowCount > 0) {
                 return res.status(200).json({
                     is_favorite: false,
                     message: "Đã xóa phim khỏi danh sách yêu thích!"
                 });
-            } else {
-                // Chưa thích -> Thêm vào yêu thích
-                await (pool.queryWithRetry || pool.query.bind(pool))(
-                    'INSERT INTO Favorite_Movies (user_id, movie_id) VALUES ($1, $2)',
-                    [userId, movieId]
-                );
-                return res.status(200).json({
-                    is_favorite: true,
-                    message: "Đã thêm phim vào danh sách yêu thích!"
-                });
             }
+
+            // Bước 2: Chưa thích -> Thêm vào yêu thích, bỏ qua nếu trùng khóa do request đồng thời
+            await pool.query(
+                `INSERT INTO Favorite_Movies (user_id, movie_id) 
+                 VALUES ($1, $2) 
+                 ON CONFLICT (user_id, movie_id) DO NOTHING`,
+                [userId, movieId]
+            );
+
+            return res.status(200).json({
+                is_favorite: true,
+                message: "Đã thêm phim vào danh sách yêu thích!"
+            });
         } catch (error) {
             console.error("Lỗi toggle yêu thích phim:", error);
             res.status(500).json({ message: "Lỗi máy chủ nội bộ" });
