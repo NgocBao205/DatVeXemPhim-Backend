@@ -1,12 +1,15 @@
 const express = require('express');
 const router = express.Router();
 const reviewController = require('../controllers/reviewController');
-const authMiddleware = require('../middlewares/authMiddleware');
+const { verifyToken } = require('../middlewares/authMiddleware');
 
-// 1. Lấy danh sách đánh giá của 1 phim
 router.get('/movie/:movieId', reviewController.getReviewsByMovie);
+router.get('/eligibility/:movieId', verifyToken, reviewController.checkReviewEligibility);
+router.post('/', verifyToken, reviewController.createOrUpdateReview);
 
-// 2. Viết đánh giá (Yêu cầu đăng nhập)
-router.post('/', authMiddleware.verifyToken, reviewController.createReview);
+// Routes cho Tính năng 2: Thảo luận & Trả lời lồng nhau trên từng bài đánh giá
+router.get('/:reviewId/comments', reviewController.getCommentsByReview);
+router.post('/:reviewId/comments', verifyToken, reviewController.createReviewComment);
+router.delete('/comments/:commentId', verifyToken, reviewController.deleteReviewComment);
 
 module.exports = router;
