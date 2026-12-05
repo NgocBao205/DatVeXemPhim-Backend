@@ -155,6 +155,7 @@ const movieController = {
                 return res.status(200).json([]);
             }
 
+            const fallbackPoster = process.env.DEFAULT_POSTER_URL || 'https://via.placeholder.com/200x300?text=No+Poster';
             const apiKey = process.env.TMDB_API_KEY;
             const searchUrl = `https://api.themoviedb.org/3/search/movie?api_key=${apiKey}&language=vi-VN&query=${encodeURIComponent(query)}&page=1`;
             
@@ -164,7 +165,7 @@ const movieController = {
                 title: m.title,
                 original_title: m.original_title,
                 release_date: m.release_date,
-                poster_url: m.poster_path ? `https://image.tmdb.org/t/p/w200${m.poster_path}` : 'https://via.placeholder.com/200x300?text=No+Poster',
+                poster_url: m.poster_path ? `https://image.tmdb.org/t/p/w200${m.poster_path}` : fallbackPoster,
                 vote_average: m.vote_average ? parseFloat(m.vote_average.toFixed(1)) : 0.0,
                 overview: m.overview
             }));
@@ -188,6 +189,7 @@ const movieController = {
 
             const validAgeRatings = ['P', 'K', 'T13', 'T16', 'T18'];
             const finalAgeRating = validAgeRatings.includes(age_rating) ? age_rating : 'P';
+            const fallbackPoster = process.env.DEFAULT_POSTER_URL || 'https://via.placeholder.com/500x750?text=No+Poster';
 
             await client.query('BEGIN');
 
@@ -198,7 +200,7 @@ const movieController = {
                     title,
                     duration || 120,
                     finalAgeRating,
-                    poster_url || 'https://via.placeholder.com/500x750?text=No+Poster',
+                    poster_url || fallbackPoster,
                     overview || '',
                     trailer_url || null,
                     release_date || null,
