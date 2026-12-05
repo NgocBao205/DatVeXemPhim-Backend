@@ -1,6 +1,7 @@
 const pool = require('../config/db');
 const redis = require('../config/redis');
 const axios = require('axios');
+const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 
 const adminController = {
     // 1. Thống kê toàn diện hệ thống + Dữ liệu biểu đồ + Đơn hàng gần nhất + Suất chiếu từ hôm nay trở đi
@@ -20,7 +21,7 @@ const adminController = {
                 "SELECT COUNT(*) as total_users FROM Users"
             );
 
-            // 7 Ngày qua (Lấy ngày thực tế từ Database)
+            // 7 Ngày qua
             const chart7DaysRes = await pool.query(`
                 SELECT 
                     TO_CHAR(days.day, 'DD/MM') as date_label,
@@ -68,7 +69,7 @@ const adminController = {
                 LIMIT 5
             `);
 
-            // 4 Suất chiếu sắp tới (Chỉ lấy từ hôm nay trở đi) kèm tỷ lệ lấp đầy ghế
+            // 4 Suất chiếu sắp tới kèm tỷ lệ lấp đầy ghế
             const nextShowtimesRes = await pool.query(`
                 SELECT 
                     s.id, 
@@ -142,19 +143,19 @@ const adminController = {
             health.redis = { status: 'down', message: err.message };
         }
 
-        // Ping AI Microservice (FastAPI trên port 8000)
+        // Ping AI Microservice
         try {
             const startAi = Date.now();
-            const aiRes = await axios.get('http://localhost:8000/', { timeout: 2000 });
+            const aiRes = await axios.get(`${AI_SERVICE_URL}/`, { timeout: 2000 });
             health.ai_service = { 
                 status: 'up', 
                 latency_ms: Date.now() - startAi, 
-                message: aiRes.data?.message || 'Python AI (Groq SDK) trực tuyến' 
+                message: aiRes.data?.message || 'Python AI trực tuyến' 
             };
         } catch (err) {
             health.ai_service = { 
                 status: 'down', 
-                message: 'AI Service (port 8000) không phản hồi' 
+                message: 'AI Service không phản hồi' 
             };
         }
 
@@ -179,7 +180,7 @@ const adminController = {
         });
     },
 
-    // 3. Danh sách người dùng (Hỗ trợ tìm kiếm, lọc vai trò, lọc trạng thái, phân trang, đếm đơn đặt vé)
+    // 3. Danh sách người dùng
     getAllUsers: async (req, res) => {
         try {
             const { search, role, status, page = 1, limit = 10, all = 'false' } = req.query;

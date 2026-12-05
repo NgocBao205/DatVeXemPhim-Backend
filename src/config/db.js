@@ -1,15 +1,14 @@
 const { Pool } = require('pg');
-require('dotenv').config();
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: {
         rejectUnauthorized: false
     },
-    max: 10, // Giới hạn 10 kết nối đồng thời để tránh quá tải Supabase Free Tier
-    idleTimeoutMillis: 30000, // Giữ kết nối ấm trong 30s thay vì đóng sau 2s
-    connectionTimeoutMillis: 20000, // Tăng timeout lên 20s để đủ thời gian bắt tay SSL
-    keepAlive: true, // Giữ TCP socket không bị firewall/ISP ngắt ngầm
+    max: Number(process.env.DB_POOL_MAX) || 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 20000,
+    keepAlive: true,
     keepAliveInitialDelayMillis: 10000
 });
 
@@ -21,10 +20,10 @@ pool.on('error', (err) => {
     ) {
         return;
     }
-    console.error('Lỗi kết nối PostgreSQL Pool:', err.message);
+    console.error('Lỗi kết nối PostgreSQL:', err.message);
 });
 
-// Tự động retry 1 lần khi gặp lỗi rớt kết nối hoặc timeout từ Supabase Pooler
+// Tự động retry 1 lần khi gặp lỗi rớt kết nối hoặc timeout từ Supabase
 const originalQuery = pool.query.bind(pool);
 const queryWithRetry = async (text, params) => {
     try {
@@ -50,7 +49,7 @@ pool.queryWithRetry = queryWithRetry;
 
 pool.query('SELECT 1')
     .then(() => {
-        console.log('Đã kết nối thành công đến PostgreSQL (Supabase Pooler)!');
+        console.log('Đã kết nối thành công đến PostgreSQL!');
     })
     .catch((err) => {
         console.error('Lỗi kết nối CSDL ban đầu:', err.message);

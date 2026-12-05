@@ -2,7 +2,7 @@ const axios = require('axios');
 const pool = require('../config/db');
 
 const movieController = {
-    // 1. Lấy danh sách phim (kèm tìm kiếm, lọc trạng thái, phân trang, có has_showtimes & avg_user_rating)
+    // 1. Lấy danh sách phim kèm tìm kiếm, lọc trạng thái, phân trang, có has_showtimes & avg_user_rating
     getAllMovies: async (req, res) => {
         try {
             const { search, status, page = 1, limit = 10, all = 'false' } = req.query;
@@ -147,7 +147,7 @@ const movieController = {
         }
     },
 
-    // 3. Tìm kiếm gợi ý trực tiếp từ TMDB API theo tên phim (Autosuggest)
+    // 3. Tìm kiếm gợi ý trực tiếp từ TMDB API theo tên phim
     searchTMDB: async (req, res) => {
         try {
             const { query } = req.query;
@@ -176,7 +176,7 @@ const movieController = {
         }
     },
 
-    // 4. Tạo phim mới thủ công (dành cho phim độc lập/phim Việt chưa có trên TMDB)
+    // 4. Tạo phim mới thủ công dành cho phim độc lập/phim Việt chưa có trên TMDB
     createManualMovie: async (req, res) => {
         const client = await pool.connect();
         try {
@@ -248,7 +248,7 @@ const movieController = {
 
             const validStatuses = ['Sắp chiếu', 'Đang chiếu', 'Lưu trữ'];
             if (!validStatuses.includes(status)) {
-                return res.status(400).json({ message: "Trạng thái không hợp lệ! (Sắp chiếu, Đang chiếu, Lưu trữ)" });
+                return res.status(400).json({ message: "Trạng thái không hợp lệ! Trạng thái hợp lệ chỉ bao gồm Sắp chiếu, Đang chiếu, Lưu trữ" });
             }
 
             const result = await pool.query(
@@ -270,7 +270,7 @@ const movieController = {
         }
     },
 
-    // 6. Sửa thông tin phim toàn diện (kèm poster_url và status)
+    // 6. Sửa thông tin phim toàn diện
     updateMovie: async (req, res) => {
         try {
             const { id } = req.params;
@@ -315,7 +315,7 @@ const movieController = {
         }
     },
 
-    // 7. Xóa phim (Chặn xóa nếu đã có Suất chiếu - Showtimes)
+    // 7. Xóa phim
     deleteMovie: async (req, res) => {
         try {
             const { id } = req.params;
@@ -347,7 +347,7 @@ const movieController = {
         }
     },
     
-    // 8. Kéo phim từ TMDB API (Tự động xác định trạng thái theo Ngày khởi chiếu)
+    // 8. Kéo phim từ TMDB API
     fetchFromTMDB: async (req, res) => {
         const client = await pool.connect(); 
 
@@ -371,7 +371,7 @@ const movieController = {
                 }
             }
 
-            // Bóc tách Độ tuổi (Chuẩn hóa P, K, T13, T16, T18)
+            // Bóc tách Độ tuổi
             let ageRating = 'P';
             if (movieData.release_dates?.results) {
                 const vnRelease = movieData.release_dates.results.find(r => r.iso_3166_1 === 'VN');
@@ -393,7 +393,7 @@ const movieController = {
                 const diffDays = Math.floor((now - relDate) / (1000 * 60 * 60 * 24));
 
                 if (diffDays > 90) {
-                    // Phim đã ra mắt quá 90 ngày (như phim năm 2014, 2019) -> Mặc định là Lưu trữ hoặc Đang chiếu
+                    // Phim đã ra mắt quá 90 ngày -> Mặc định là Lưu trữ hoặc Đang chiếu
                     defaultStatus = 'Lưu trữ';
                 } else if (diffDays >= 0) {
                     // Phim vừa ra mắt trong vòng 90 ngày -> Đang chiếu
@@ -417,7 +417,7 @@ const movieController = {
                 [
                     movieData.id,
                     movieData.title,
-                    movieData.poster_path ? `https://image.tmdb.org/t/p/w500${movieData.poster_path}` : 'https://via.placeholder.com/500x750?text=No+Poster',
+                    movieData.poster_path ? `https://image.tmdb.org/t/p/w500${movieData.poster_path}` : process.env.DEFAULT_POSTER_URL || 'https://via.placeholder.com/500x750?text=No+Poster',
                     movieData.overview || 'Chưa có tóm tắt nội dung.',
                     movieData.runtime || 120,
                     ageRating,

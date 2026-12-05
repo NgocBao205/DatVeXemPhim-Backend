@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 
 let lastSyncTimestamp = 0;
-const SYNC_INTERVAL_MS = 30000; // Giãn cách 30s (đã có cron 60s hỗ trợ ở index.js)
+const SYNC_INTERVAL_MS = 30000; // Giãn cách 30s
 let isSyncing = false;
 
 const runSyncQueries = async () => {

@@ -1,14 +1,19 @@
 const pool = require('../config/db');
 const redis = require('../config/redis');
 
+const SEAT_LOCK_TTL = Number(process.env.SEAT_LOCK_TTL_SECONDS) || 300;
+const VIP_SURCHARGE = Number(process.env.VIP_SEAT_SURCHARGE) || 15000;
+const COUPLE_MULTIPLIER = Number(process.env.COUPLE_SEAT_MULTIPLIER) || 2;
+const COUPLE_SURCHARGE = Number(process.env.COUPLE_SEAT_SURCHARGE) || 15000;
+
 const ticketController = {
-    // 1. Giữ 1 hoặc nhiều ghế tạm thời (Redis Lock NX TTL 300s)
+    // 1. Giữ 1 hoặc nhiều ghế tạm thời
     lockSeat: async (req, res) => {
         try {
             const { seat_id, seat_ids, showtime_id } = req.body;
             const user_id = req.user.id;
 
-            // Hỗ trợ cả 1 ghế (seat_id) hoặc mảng nhiều ghế (seat_ids)
+            // Hỗ trợ cả 1 ghế hoặc mảng nhiều ghế
             const seatsToLock = Array.isArray(seat_ids) && seat_ids.length > 0 
                 ? seat_ids 
                 : (seat_id ? [seat_id] : []);
@@ -33,7 +38,7 @@ const ticketController = {
             const lockedSeats = [];
             for (const sId of seatsToLock) {
                 const lockKey = `lock:showtime_${showtime_id}:seat_${sId}`;
-                const isLocked = await redis.set(lockKey, user_id, { nx: true, ex: 300 });
+                const isLocked = await redis.set(lockKey, user_id, { nx: true, ex: SEAT_LOCK_TTL });
                 if (isLocked) {
                     lockedSeats.push(sId);
                 }
@@ -59,9 +64,9 @@ const ticketController = {
             }
 
             res.status(200).json({
-                message: "Giữ ghế thành công! Bạn có 5 phút để thanh toán.",
+                message: `Giữ ghế thành công! Bạn có ${Math.floor(SEAT_LOCK_TTL / 60)} phút để thanh toán.`,
                 seat_ids: lockedSeats,
-                expire_in: "5 phút"
+                expire_in: `${Math.floor(SEAT_LOCK_TTL / 60)} phút`
             });
 
         } catch (error) {
@@ -70,7 +75,7 @@ const ticketController = {
         }
     },
 
-    // 2. Nhả ghế (Unlock Seat)
+    // 2. Nhả ghế
     unlockSeat: async (req, res) => {
         try {
             const { seat_id, seat_ids, showtime_id } = req.body;
@@ -127,7 +132,7 @@ const ticketController = {
         }
     },
 
-    // 4. Bán vé tại quầy (Staff POS - Hỗ trợ nhiều ghế, tính phụ thu VIP/Couple, Tiền mặt hoặc VietQR)
+    // 4. Bán vé tại quầy
     staffSellTicket: async (req, res) => {
         try {
             const { showtime_id, seat_id, seat_ids, payment_method = 'Tiền mặt tại quầy' } = req.body;
@@ -178,8 +183,8 @@ const ticketController = {
                 const sObj = seatsDetailRes.rows.find(r => r.id === Number(sId));
                 let seatPrice = base_price;
                 if (sObj) {
-                    if (sObj.type === 'VIP') seatPrice += 15000;
-                    else if (sObj.type === 'Couple') seatPrice += 30000;
+                    if (sObj.type === 'VIP') seatPrice += VIP_SURCHARGE;
+                    else if (sObj.type === 'Couple') seatPrice = seatPrice * COUPLE_MULTIPLIER + COUPLE_SURCHARGE;
                 }
                 totalAmount += seatPrice;
 
@@ -213,7 +218,7 @@ const ticketController = {
         }
     },
 
-    // 5. Tra cứu vé theo booking_code hoặc ID (Dành cho Staff Soát vé)
+    // 5. Tra cứu vé theo booking_code hoặc ID
     lookupTicket: async (req, res) => {
         try {
             const { code } = req.params;
@@ -248,7 +253,7 @@ const ticketController = {
         }
     },
 
-    // 6. Xác nhận vé vào rạp (Staff scan vé)
+    // 6. Xác nhận vé vào rạp
     verifyTicketEntry: async (req, res) => {
         try {
             const { id } = req.params;

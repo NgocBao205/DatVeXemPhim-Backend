@@ -1,5 +1,8 @@
 const pool = require('../config/db');
 
+const CLEANING_MINUTES = Number(process.env.SHOWTIME_CLEANING_MINUTES) || 30;
+const DEFAULT_TICKET_PRICE = Number(process.env.DEFAULT_TICKET_PRICE) || 75000;
+
 const showtimeController = {
     // 1. Lấy danh sách suất chiếu cho 1 bộ phim
     getShowtimesByMovie: async (req, res) => {
@@ -21,7 +24,7 @@ const showtimeController = {
         }
     },
 
-    // 2. Lấy tất cả suất chiếu (có bộ lọc theo ngày, phòng, trạng thái, tìm kiếm phim, phân trang, đếm booked_count)
+    // 2. Lấy tất cả suất chiếu có bộ lọc theo ngày, phòng, trạng thái, tìm kiếm phim, phân trang, đếm booked_count
     getAllShowtimes: async (req, res) => {
         try {
             const { date, room_id, status, search, page = 1, limit = 10, all = 'false' } = req.query;
@@ -144,7 +147,7 @@ const showtimeController = {
         }
     },
 
-    // 4. Sửa suất chiếu (PUT /api/showtimes/:id)
+    // 4. Sửa suất chiếu PUT /api/showtimes/:id
     updateShowtime: async (req, res) => {
         try {
             const { id } = req.params;
@@ -164,7 +167,7 @@ const showtimeController = {
 
             const currentSt = currentStRes.rows[0];
 
-            // Nếu đã có vé đặt thì không cho đổi giờ hoặc phòng (để bảo vệ quyền lợi của khách)
+            // Nếu đã có vé đặt thì không cho đổi giờ hoặc phòng để bảo vệ quyền lợi của khách
             if (bookedCount > 0 && (start_time || room_id)) {
                 return res.status(400).json({ 
                     message: `Suất chiếu đã có ${bookedCount} vé được bán! Không thể thay đổi giờ hoặc phòng chiếu. Bạn chỉ có thể cập nhật trạng thái (Hủy).` 
@@ -173,7 +176,7 @@ const showtimeController = {
 
             const targetRoomId = room_id || currentSt.room_id;
             const targetStartTime = start_time ? new Date(start_time) : new Date(currentSt.start_time);
-            const targetEndTime = new Date(targetStartTime.getTime() + (currentSt.duration + 30) * 60000);
+            const targetEndTime = new Date(targetStartTime.getTime() + (currentSt.duration + CLEANING_MINUTES) * 60000);
 
             // Kiểm tra đụng lịch nếu có đổi giờ hoặc đổi phòng
             if (start_time || room_id) {
@@ -215,7 +218,7 @@ const showtimeController = {
         }
     },
 
-    // 5. Xóa hoặc Hủy suất chiếu (DELETE /api/showtimes/:id)
+    // 5. Xóa hoặc Hủy suất chiếu DELETE /api/showtimes/:id
     deleteOrCancelShowtime: async (req, res) => {
         try {
             const { id } = req.params;
@@ -285,7 +288,7 @@ const showtimeController = {
                 }
                 
                 // Giờ kết thúc = Giờ bắt đầu + Thời lượng phim + 30 phút vệ sinh rạp
-                const end_time = new Date(start_time.getTime() + (duration + 30) * 60000); 
+                const end_time = new Date(start_time.getTime() + (duration + CLEANING_MINUTES) * 60000); 
 
                 // Thuật toán Overlap Detection:
                 const overlapCheck = await client.query(
@@ -304,7 +307,7 @@ const showtimeController = {
                 const insertRes = await client.query(
                     `INSERT INTO Showtimes (movie_id, room_id, start_time, end_time, base_price, status) 
                      VALUES ($1, $2, $3, $4, $5, 'Sắp chiếu') RETURNING id, start_time, end_time`,
-                    [movie_id, room_id, start_time, end_time, base_price || 75000]
+                    [movie_id, room_id, start_time, end_time, base_price || DEFAULT_TICKET_PRICE]
                 );
                 
                 insertedShowtimes.push(insertRes.rows[0]);

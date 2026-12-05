@@ -1,22 +1,21 @@
 const pool = require('../config/db');
 const axios = require('axios');
+const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:8000';
 
-// Giới hạn độ dài tối đa cho 1 câu hỏi của khách
-const MAX_QUESTION_LENGTH = 500;
-
-// 1. Cache dữ liệu phim & lịch chiếu trong RAM (60 giây)
+// 1. Cache dữ liệu phim & lịch chiếu trong RAM - 60 giây
 let cinemaCache = {
     context: null,
     moviesMap: {},
     showtimesMap: {},
     expiredAt: 0
 };
-const CACHE_TTL_MS = 60 * 1000;
 
-// 2. Bộ đếm chống spam theo IP (tối đa 8 câu hỏi / 60 giây)
+const MAX_QUESTION_LENGTH = Number(process.env.CHAT_MAX_QUESTION_LENGTH) || 500;
+const CACHE_TTL_MS = Number(process.env.CHAT_CACHE_TTL_MS) || 60 * 1000;
+const RATE_LIMIT_WINDOW_MS = Number(process.env.CHAT_RATE_LIMIT_WINDOW_MS) || 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = Number(process.env.CHAT_RATE_LIMIT_MAX) || 5;
+
 const rateLimitMap = new Map();
-const RATE_LIMIT_WINDOW_MS = 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 8;
 
 function isRateLimited(ip) {
     const now = Date.now();
@@ -80,7 +79,7 @@ async function getDynamicCinemaData() {
         return cinemaCache;
     }
 
-    const fallbackPoster = 'https://via.placeholder.com/200x300?text=CINEVIE';
+    const fallbackPoster = process.env.DEFAULT_POSTER_URL || 'https://via.placeholder.com/200x300?text=CINEVIE';
 
     const movieRes = await pool.query(
         `SELECT id, title, poster_url, duration, age_rating, status, vote_average 
@@ -123,7 +122,7 @@ async function getDynamicCinemaData() {
                 tmdbScore
             };
 
-            // Chỉ gửi thông tin cốt lõi + ID sang AI (không gửi URL ảnh dài)
+            // Chỉ gửi thông tin phim, suất chiếu + ID sang AI
             dynamicContext += `- ID: ${m.id} | Tên: "${m.title}" | Trạng thái: ${m.status} | Thời lượng: ${m.duration}p | Tuổi: ${m.age_rating || 'P'} | Điểm: ${tmdbScore}\n`;
         });
     }
@@ -152,7 +151,7 @@ async function getDynamicCinemaData() {
                 showDate
             };
 
-            // Chỉ gửi thông tin cốt lõi + ID sang AI
+            // Chỉ gửi thông tin phim, suất chiếu + ID sang AI
             dynamicContext += `- ID: ${st.id} | Phim: "${st.movie_title}" | Phòng: ${st.room_name} | Giờ: ${showTime} | Ngày: ${showDate} | Giá: ${Number(st.base_price).toLocaleString('vi-VN')}đ | Trống: ${st.available_seats}/${st.capacity}\n`;
         });
     }
@@ -167,7 +166,7 @@ async function getDynamicCinemaData() {
     return cinemaCache;
 }
 
-// 5. Lắp ghép các mã [[MOVIE:ID]] và [[SHOWTIME:ID]] thành thẻ HTML hoàn chỉnh
+// 5. Lắp ghép các mã thành thẻ HTML hoàn chỉnh
 function hydrateMediaCards(rawAnswer, moviesMap, showtimesMap) {
     if (!rawAnswer) return '';
 
@@ -247,7 +246,7 @@ const chatController = {
                 }))
                 : [];
 
-            const aiResponse = await axios.post('http://localhost:8000/api/ai/chat', {
+            const aiResponse = await axios.post(`${AI_SERVICE_URL}/api/ai/chat`, {
                 question: cleanQuestion,
                 context_data: context,
                 history: recentHistory
@@ -263,7 +262,7 @@ const chatController = {
         } catch (error) {
             console.error("Lỗi Chatbot:", error.message);
             res.status(500).json({
-                message: "Chatbot AI (port 8000) hiện đang bận hoặc chưa được khởi động, vui lòng thử lại sau."
+                message: "Chatbot AI hiện đang bận hoặc chưa được khởi động, vui lòng thử lại sau."
             });
         }
     }

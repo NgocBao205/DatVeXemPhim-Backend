@@ -124,7 +124,7 @@ const roomController = {
         }
     },
 
-    // 4. Cập nhật thông tin phòng (Tên phòng & Trạng thái Hoạt động / Bảo trì)
+    // 4. Cập nhật thông tin phòng
     updateRoom: async (req, res) => {
         try {
             const { id } = req.params;
@@ -153,7 +153,7 @@ const roomController = {
         }
     },
 
-    // 5. Cập nhật cấu hình loại ghế (Standard, VIP, Couple) xuống bảng Seats
+    // 5. Cập nhật cấu hình loại ghế xuống bảng Seats
     updateSeatTypes: async (req, res) => {
         const client = await pool.connect();
         try {
@@ -189,7 +189,7 @@ const roomController = {
         }
     },
 
-    // 6. Xóa phòng chiếu (Chặn nếu phòng đã từng có suất chiếu)
+    // 6. Xóa phòng chiếu
     deleteRoom: async (req, res) => {
         try {
             const { id } = req.params;

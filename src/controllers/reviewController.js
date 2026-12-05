@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 const axios = require('axios');
 
-// Bộ lọc dự phòng phía Node.js phòng trường hợp AI Service (port 8000) bị timeout/quá tải
+// Bộ lọc dự phòng phía Node.js phòng trường hợp AI Service bị timeout/quá tải
 const EXPLICIT_TOXIC_WORDS = [
     'địt', 'đụ', 'lồn', 'cặc', 'buồi', 'đéo', 'vãi lồn', 'ngu vl',
     'chết mẹ', 'con đĩ', 'đm', 'đcm', 'vcl', 'vkl', 'clm', 'óc chó', 'súc vật'
@@ -40,7 +40,7 @@ const moderateContentAI = async (content) => {
     }
 };
 
-// 3. Tạo mới hoặc Chỉnh sửa đánh giá (Upsert)
+// 3. Tạo mới hoặc Chỉnh sửa đánh giá
 exports.createOrUpdateReview = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -90,7 +90,7 @@ exports.createOrUpdateReview = async (req, res) => {
         );
         const isUpdate = existing.rows.length > 0;
 
-        // Bước 4: Thực hiện INSERT hoặc UPDATE (Upsert)
+        // Bước 4: Thực hiện INSERT hoặc UPDATE
         const upsertRes = await pool.query(
             `INSERT INTO public.reviews (user_id, movie_id, rating, content, is_spoiler, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -198,7 +198,7 @@ exports.checkReviewEligibility = async (req, res) => {
         const userId = req.user.id;
         const { movieId } = req.params;
 
-        // Kiểm tra user đã mua vé cho phim này chưa (Đã thanh toán hoặc Đã xác nhận vào rạp)
+        // Kiểm tra user đã mua vé cho phim này chưa
         const ticketCheck = await pool.query(
             `SELECT t.id
              FROM public.tickets t
@@ -212,7 +212,7 @@ exports.checkReviewEligibility = async (req, res) => {
 
         const hasPurchased = ticketCheck.rows.length > 0;
 
-        // Lấy đánh giá cũ của user (nếu đã từng đánh giá)
+        // Lấy đánh giá cũ của user
         const reviewCheck = await pool.query(
             `SELECT id, rating, content, is_spoiler, created_at, updated_at
              FROM public.reviews
@@ -230,7 +230,7 @@ exports.checkReviewEligibility = async (req, res) => {
     }
 };
 
-// 3. Tạo mới hoặc Chỉnh sửa đánh giá (Upsert)
+// 3. Tạo mới hoặc Chỉnh sửa đánh giá
 exports.createOrUpdateReview = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -280,7 +280,7 @@ exports.createOrUpdateReview = async (req, res) => {
         );
         const isUpdate = existing.rows.length > 0;
 
-        // Bước 4: Thực hiện INSERT hoặc UPDATE (Upsert)
+        // Bước 4: Thực hiện INSERT hoặc UPDATE
         const upsertRes = await pool.query(
             `INSERT INTO public.reviews (user_id, movie_id, rating, content, is_spoiler, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
@@ -328,7 +328,7 @@ exports.getCommentsByReview = async (req, res) => {
             [reviewId]
         );
 
-        // Chuyển danh sách phẳng thành cấu trúc cây lồng nhau (nested tree)
+        // Chuyển danh sách phẳng thành cấu trúc cây lồng nhau
         const rows = result.rows;
         const map = {};
         const roots = [];
@@ -352,7 +352,7 @@ exports.getCommentsByReview = async (req, res) => {
     }
 };
 
-// 5. Thêm bình luận hoặc trả lời lồng nhau (Không giới hạn số lượng)
+// 5. Thêm bình luận hoặc trả lời lồng nhau
 exports.createReviewComment = async (req, res) => {
     try {
         const userId = req.user.id;
@@ -409,7 +409,7 @@ exports.createReviewComment = async (req, res) => {
     }
 };
 
-// 6. Xóa bình luận (Chỉ chủ sở hữu bình luận hoặc Admin)
+// 6. Xóa bình luận
 exports.deleteReviewComment = async (req, res) => {
     try {
         const userId = req.user.id;

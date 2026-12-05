@@ -1,19 +1,24 @@
 const nodemailer = require('nodemailer');
-require('dotenv').config();
+const cleanEnv = (val) => (val ? val.replace(/"/g, '').trim() : '');
 
 const transporter = nodemailer.createTransport({
     service: 'gmail',
     auth: {
-        user: process.env.EMAIL_USER ? process.env.EMAIL_USER.replace(/"/g, '') : '',
-        pass: process.env.EMAIL_PASS ? process.env.EMAIL_PASS.replace(/"/g, '') : ''
+        user: cleanEnv(process.env.EMAIL_USER),
+        pass: cleanEnv(process.env.EMAIL_PASS)
     }
 });
 
 const sendMail = async ({ to, subject, html }) => {
     try {
-        const fromEmail = process.env.EMAIL_USER ? process.env.EMAIL_USER.replace(/"/g, '') : 'cinemavnam@gmail.com';
+        const fromEmail = cleanEnv(process.env.EMAIL_USER);
+        const fromName = cleanEnv(process.env.EMAIL_FROM_NAME) || 'CINEVIE Cinema';
+        if (!fromEmail) {
+            throw new Error('Chưa cấu hình EMAIL_USER trong file .env');
+        }
+
         const info = await transporter.sendMail({
-            from: `"CINEVIE Cinema" <${fromEmail}>`,
+            from: `"${fromName}" <${fromEmail}>`,
             to,
             subject,
             html

@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 
 const favoriteController = {
-    // 1. Lấy danh sách ID các phim người dùng đã thích (trả về array các movie_id)
+    // 1. Lấy danh sách ID các phim người dùng đã thích
     getUserFavorites: async (req, res) => {
         try {
             const userId = req.user.id;
@@ -31,7 +31,7 @@ const favoriteController = {
         }
     },
 
-    // 2. Thả tim hoặc Bỏ tim một bộ phim (Toggle)
+    // 2. Thả tim hoặc Bỏ tim một bộ phim
     toggleFavorite: async (req, res) => {
         try {
             const userId = req.user.id;
@@ -41,7 +41,7 @@ const favoriteController = {
                 return res.status(400).json({ message: "ID phim không hợp lệ!" });
             }
 
-            // Bước 1: Thử xóa trước. Nếu xóa được (rowCount > 0) nghĩa là trước đó đã thích -> Bỏ thích
+            // Bước 1: Thử xóa trước. Nếu xóa được nghĩa là trước đó đã thích -> Bỏ thích
             const deleteRes = await pool.query(
                 'DELETE FROM Favorite_Movies WHERE user_id = $1 AND movie_id = $2 RETURNING 1',
                 [userId, movieId]

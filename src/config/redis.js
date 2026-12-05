@@ -1,5 +1,4 @@
 const { Redis } = require('@upstash/redis');
-require('dotenv').config();
 
 // Khởi tạo kết nối đến Upstash Redis Server
 const redis = new Redis({

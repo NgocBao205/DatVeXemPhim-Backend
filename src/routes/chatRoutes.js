@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const chatController = require('../controllers/chatController');
+const authMiddleware = require('../middlewares/authMiddleware');
 
-router.post('/', chatController.askChatbot); // Ai cũng có thể chat, không cần token
-
+router.post('/', authMiddleware.verifyToken, chatController.askChatbot);
 module.exports = router;

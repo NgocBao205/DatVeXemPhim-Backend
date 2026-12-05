@@ -1,13 +1,23 @@
 const express = require('express');
 const cors = require('cors');
-require('dotenv').config();
+const env = require('dotenv').config({ quiet: true });
+if (env.parsed) {
+    console.log(`Môi trường được đưa vào từ .env (${Object.keys(env.parsed).length})`);
+}
 
 const http = require('http');
 const { Server } = require('socket.io');
 
 const app = express();
-app.use(cors());
-app.use(express.json()); 
+const allowedOrigins = process.env.CORS_ORIGINS
+    ? process.env.CORS_ORIGINS.split(',').map(origin => origin.trim())
+    : '*';
+
+app.use(cors({
+    origin: allowedOrigins,
+    credentials: true
+}));
+app.use(express.json());
 
 // Khởi động các cơ sở dữ liệu
 require('./config/db');
@@ -16,7 +26,7 @@ require('./config/redis');
 // Tự động quét và đồng bộ trạng thái Phim & Suất chiếu định kỳ mỗi 60 giây ở background
 const { syncNow } = require('./middlewares/autoSyncMiddleware');
 syncNow();
-setInterval(syncNow, 60000);
+setInterval(syncNow, Number(process.env.AUTO_SYNC_INTERVAL_MS) || 60000);
 
 // Khai báo các Router
 const authRoutes = require('./routes/authRoutes');
@@ -48,10 +58,9 @@ app.get('/', (req, res) => {
 // Bọc Express app bằng HTTP Server
 const server = http.createServer(app);
 
-// Khởi tạo máy chủ Socket.IO
 const io = new Server(server, {
     cors: {
-        origin: "*",
+        origin: allowedOrigins,
         methods: ["GET", "POST"]
     }
 });

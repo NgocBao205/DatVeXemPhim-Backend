@@ -4,8 +4,13 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { sendMail } = require('../config/mailer');
 const { OAuth2Client } = require('google-auth-library');
+const crypto = require('crypto');
 
-const googleClient = new OAuth2Client('223381933983-msnabh38kh3tj01fpdq7c7vn890id9om.apps.googleusercontent.com');
+const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
+const googleClient = new OAuth2Client(GOOGLE_CLIENT_ID);
+const SALT_ROUNDS = Number(process.env.BCRYPT_SALT_ROUNDS) || 10;
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1d';
+const OTP_TTL_SECONDS = Number(process.env.OTP_TTL_SECONDS) || 300;
 
 const authController = {
     // 1. API Đăng ký tài khoản
@@ -18,7 +23,7 @@ const authController = {
             }
 
             if (!full_name || !full_name.trim() || full_name.trim().length < 2) {
-                return res.status(400).json({ message: "Vui lòng nhập họ và tên hợp lệ (tối thiểu 2 ký tự)!" });
+                return res.status(400).json({ message: "Vui lòng nhập họ và tên hợp lệ, tối thiểu 2 ký tự!" });
             }
 
             if (!email || !email.trim()) {
@@ -27,7 +32,7 @@ const authController = {
             const cleanEmail = email.trim().toLowerCase();
             const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
             if (!emailRegex.test(cleanEmail)) {
-                return res.status(400).json({ message: "Địa chỉ email không đúng định dạng (Ví dụ: tenban@gmail.com)!" });
+                return res.status(400).json({ message: "Địa chỉ email không đúng định dạng, ví dụ: tenban@gmail.com!" });
             }
 
             const checkEmail = await pool.query('SELECT id FROM Users WHERE email = $1', [cleanEmail]);
@@ -36,12 +41,12 @@ const authController = {
             }
 
             if (!phone || !phone.trim()) {
-                return res.status(400).json({ message: "Vui lòng nhập số điện thoại liên hệ (bắt buộc)!" });
+                return res.status(400).json({ message: "Vui lòng nhập số điện thoại liên hệ!" });
             }
             const cleanPhone = phone.trim().replace(/\s+/g, '');
             const phoneRegex = /^(0|\+84)[3|5|7|8|9][0-9]{8}$/;
             if (!phoneRegex.test(cleanPhone)) {
-                return res.status(400).json({ message: "Số điện thoại không hợp lệ (Bao gồm 10 chữ số, ví dụ: 0912345678)!" });
+                return res.status(400).json({ message: "Số điện thoại không hợp lệ, bao gồm 10 chữ số, ví dụ: 0912345678!" });
             }
 
             const checkPhone = await pool.query('SELECT id FROM Users WHERE phone = $1', [cleanPhone]);
@@ -50,7 +55,7 @@ const authController = {
             }
 
             if (!date_of_birth) {
-                return res.status(400).json({ message: "Vui lòng chọn ngày sinh (bắt buộc)!" });
+                return res.status(400).json({ message: "Vui lòng chọn ngày sinh, bắt buộc!" });
             }
             const birthDate = new Date(date_of_birth);
             if (isNaN(birthDate.getTime())) {
@@ -69,7 +74,7 @@ const authController = {
                 return res.status(400).json({ message: "Người dùng phải từ đủ 6 tuổi trở lên để tạo tài khoản rạp phim!" });
             }
             if (age > 120) {
-                return res.status(400).json({ message: "Ngày sinh không hợp lệ (vượt quá giới hạn cho phép)!" });
+                return res.status(400).json({ message: "Ngày sinh không hợp lệ, vượt quá giới hạn cho phép!" });
             }
 
             if (!password || password.length < 8) {
@@ -80,7 +85,7 @@ const authController = {
                 return res.status(400).json({ message: "Mật khẩu phải chứa ít nhất 1 ký tự đặc biệt (Ví dụ: @, #, $, %,...)!" });
             }
 
-            const salt = await bcrypt.genSalt(10);
+            const salt = await bcrypt.genSalt(SALT_ROUNDS);
             const password_hash = await bcrypt.hash(password, salt);
 
             const newUser = await pool.query(
@@ -133,7 +138,7 @@ const authController = {
             if (portal === 'client' && currentUser.role === 'Admin') {
                 return res.status(403).json({
                     role: 'Admin',
-                    message: "Đây là tài khoản Quản Trị Viên! Vui lòng truy cập Cổng Quản Trị Nội Bộ (/portal-qtv-99x) để đăng nhập."
+                    message: "Đây là tài khoản Quản Trị Viên! Vui lòng truy cập Cổng Quản Trị Nội Bộ để đăng nhập."
                 });
             }
 
@@ -148,7 +153,7 @@ const authController = {
             const token = jwt.sign(
                 { id: currentUser.id, role: currentUser.role }, 
                 process.env.JWT_SECRET, 
-                { expiresIn: '1d' }
+                { expiresIn: JWT_EXPIRES_IN }
             );
 
             res.status(200).json({
@@ -189,7 +194,7 @@ const authController = {
 
             try {
                 if (redis && redis.set) {
-                    await redis.set(`reset_otp:${cleanEmail}`, otpCode, { ex: 300 });
+                    await redis.set(`reset_otp:${cleanEmail}`, otpCode, { ex: OTP_TTL_SECONDS });
                 }
             } catch (redisErr) {
                 console.warn("Lưu OTP Redis lỗi:", redisErr.message);
@@ -264,7 +269,7 @@ const authController = {
                 return res.status(400).json({ message: "Mật khẩu mới phải chứa ít nhất 1 ký tự đặc biệt (!, @, #, $, %,...)!" });
             }
 
-            const salt = await bcrypt.genSalt(10);
+            const salt = await bcrypt.genSalt(SALT_ROUNDS);
             const password_hash = await bcrypt.hash(new_password, salt);
 
             await pool.query('UPDATE Users SET password_hash = $1 WHERE email = $2', [password_hash, cleanEmail]);
@@ -296,7 +301,7 @@ const authController = {
             // Verify Google ID Token thật 100% với Google Server
             const ticket = await googleClient.verifyIdToken({
                 idToken: credential,
-                audience: '223381933983-msnabh38kh3tj01fpdq7c7vn890id9om.apps.googleusercontent.com'
+                audience: GOOGLE_CLIENT_ID
             });
 
             const payload = ticket.getPayload();
@@ -311,8 +316,8 @@ const authController = {
 
             let user;
             if (userQuery.rows.length === 0) {
-                const randomPass = Math.random().toString(36).slice(-10) + '!@#Cinevie';
-                const salt = await bcrypt.genSalt(10);
+                const randomPass = crypto.randomBytes(16).toString('hex') + '!@#1A';
+                const salt = await bcrypt.genSalt(SALT_ROUNDS);
                 const password_hash = await bcrypt.hash(randomPass, salt);
 
                 const insertRes = await pool.query(
@@ -338,7 +343,7 @@ const authController = {
             const token = jwt.sign(
                 { id: user.id, role: user.role },
                 process.env.JWT_SECRET,
-                { expiresIn: '1d' }
+                { expiresIn: JWT_EXPIRES_IN }
             );
 
             res.status(200).json({
@@ -369,7 +374,7 @@ const authController = {
                 return res.status(400).json({ message: "Vui lòng điền đầy đủ Họ tên, Email và Nội dung phản hồi!" });
             }
 
-            const receiverEmail = process.env.EMAIL_USER ? process.env.EMAIL_USER.replace(/"/g, '') : 'cinemavnam@gmail.com';
+            const receiverEmail = (process.env.CONTACT_RECEIVER_EMAIL || process.env.EMAIL_USER || '').replace(/"/g, '').trim();
             const mailHtml = `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0b0f19; color: #f3f4f6; padding: 30px; border-radius: 16px; border: 1px solid #1f2937;">
                     <div style="border-bottom: 2px solid #e11d48; padding-bottom: 15px; margin-bottom: 20px;">
@@ -412,7 +417,7 @@ const authController = {
         }
     },
 
-    // 7. Cập nhật thông tin hồ sơ cá nhân (Họ tên, Số điện thoại, Ngày sinh)
+    // 7. Cập nhật thông tin hồ sơ cá nhân
     updateProfile: async (req, res) => {
         try {
             const userId = req.user.id;
@@ -463,7 +468,7 @@ const authController = {
         }
     },
 
-    // 8. Đổi mật khẩu (Yêu cầu mật khẩu hiện tại + Rate Limit 5 phút/lần qua Redis)
+    // 8. Đổi mật khẩu
     changePassword: async (req, res) => {
         try {
             const userId = req.user.id;
@@ -482,7 +487,7 @@ const authController = {
                 return res.status(400).json({ message: "Mật khẩu mới phải chứa ít nhất 1 ký tự đặc biệt!" });
             }
 
-            // Kiểm tra giới hạn tần suất đổi mật khẩu (5 phút / lần)
+            // Kiểm tra giới hạn tần suất đổi mật khẩu - 5 phút / lần
             const rateLimitKey = `pwd_change_limit:${userId}`;
             const recentChange = await redis.get(rateLimitKey);
             if (recentChange) {
@@ -499,11 +504,11 @@ const authController = {
                 return res.status(400).json({ message: "Mật khẩu hiện tại không chính xác!" });
             }
 
-            const salt = await bcrypt.genSalt(10);
+            const salt = await bcrypt.genSalt(SALT_ROUNDS);
             const newHash = await bcrypt.hash(new_password, salt);
 
             await pool.query('UPDATE Users SET password_hash = $1 WHERE id = $2', [newHash, userId]);
-            await redis.set(rateLimitKey, '1', { ex: 300 });
+            await redis.set(rateLimitKey, '1', { ex: OTP_TTL_SECONDS });
 
             res.status(200).json({ message: "Đổi mật khẩu thành công!" });
         } catch (error) {
