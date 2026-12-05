@@ -1,6 +1,6 @@
-# 🎬 CINEVIE Cinema - Backend API Server
+# 🎬 Cinevie Cinema - Backend API Server
 
-Hệ thống Backend API phục vụ nền tảng đặt vé xem phim trực tuyến hiện đại **CINEVIE**, được xây dựng trên nền tảng **Node.js (Express v5)** kết hợp với **PostgreSQL (Supabase)**, **Redis (Upstash)**, **Socket.IO** thời gian thực và tích hợp **AI Microservice**.
+Hệ thống Backend API phục vụ nền tảng đặt vé xem phim trực tuyến hiện đại **Cinevie**, được xây dựng trên nền tảng **Node.js - Express v5** kết hợp với **PostgreSQL - Supabase**, **Redis - Upstash**, **Socket.IO** thời gian thực và tích hợp **AI Microservice**.
 
 ---
 
@@ -10,9 +10,9 @@ Hệ thống Backend API phục vụ nền tảng đặt vé xem phim trực tuy
 - [🛠 Công nghệ sử dụng](#-công-nghệ-sử-dụng)
 - [📁 Cấu trúc thư mục](#-cấu-trúc-thư-mục)
 - [⚙️ Cài đặt & Khởi chạy](#️-cài-đặt--khởi-chạy)
-- [🔑 Cấu hình biến môi trường (.env)](#-cấu-hình-biến-môi-trường-env)
+- [🔑 Cấu hình biến môi trường](#-cấu-hình-biến-môi-trường-env)
 - [🔌 Danh sách API Endpoints](#-danh-sách-api-endpoints)
-- [⚡ Sự kiện Socket.IO (Real-time)](#-sự-kiện-socketio-real-time)
+- [⚡ Sự kiện Socket.IO](#-sự-kiện-socketio-real-time)
 
 ---
 
@@ -44,7 +44,7 @@ Hệ thống Backend API phục vụ nền tảng đặt vé xem phim trực tuy
 5. **Tương tác & Trợ lý AI (AI Microservice Integration):**
    - Hệ thống đánh giá phim (chỉ cho phép người dùng đã mua vé thực tế đánh giá) và bình luận lồng nhau (Nested Comments).
    - Tự động kiểm duyệt nội dung độc hại (`Toxic`) và cảnh báo tiết lộ nội dung (`Spoiler`) thông qua AI Service kết hợp bộ lọc dự phòng tại Node.js.
-   - **Chatbot AI CINEVIE:** Trả lời thông tin phim, suất chiếu kèm thẻ giao diện trực quan (Media Cards) được gắn kết động từ dữ liệu Cache trong RAM.
+   - **Chatbot AI Cinevie:** Trả lời thông tin phim, suất chiếu kèm thẻ giao diện trực quan (Media Cards) được gắn kết động từ dữ liệu Cache trong RAM.
 
 6. **Dashboard Quản trị & Giám sát hệ thống:**
    - Thống kê doanh thu 7 ngày, tỷ trọng doanh thu theo phim, tỷ lệ lấp đầy ghế.
@@ -268,7 +268,7 @@ CHAT_RATE_LIMIT_MAX=5
 | `DELETE`    | `/api/reviews/comments/:commentId`  | Token     | Xóa bình luận (chủ sở hữu hoặc Admin)             |
 | `GET`       | `/api/favorites`                    | Token     | Lấy danh sách phim yêu thích của người dùng       |
 | `POST`      | `/api/favorites/toggle/:movieId`    | Token     | Thêm hoặc bỏ yêu thích phim                       |
-| `POST`      | `/api/chat`                         | Token     | Gửi câu hỏi tới Trợ lý AI CINEVIE                 |
+| `POST`      | `/api/chat`                         | Token     | Gửi câu hỏi tới Trợ lý AI Cinevie                 |
 
 ### 8. Quản trị hệ thống (`/api/admin`)
 
