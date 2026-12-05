@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 const redis = require('../config/redis');
-const crypto = require('crypto'); // Thư viện mã hóa có sẵn của Node.js
+const crypto = require('crypto');
 
 const getWebhookSecret = () => {
     const secret = process.env.PAYMENT_WEBHOOK_SECRET || process.env.JWT_SECRET;
@@ -76,7 +76,7 @@ const paymentController = {
                 final_amount = Math.max(0, total_amount - points_used);
             }
 
-            // Sinh mã booking code bảo mật cao chuẩn hệ thống rạp: CNV + Timestamp + 4 ký tự ngẫu nhiên
+            // Sinh mã booking code bảo mật cao chuẩn hệ thống rạp: CNV + Timestamp + 6 ký tự ngẫu nhiên
             const randomCode = crypto.randomBytes(3).toString('hex').toUpperCase();
             const bookingCode = `CNV${Date.now().toString().slice(-6)}${randomCode}`;
 
@@ -146,16 +146,26 @@ const paymentController = {
                 return res.status(400).json({ message: "Cảnh báo bảo mật: Chữ ký không hợp lệ! Phát hiện gian lận." });
             }
 
-            // BƯỚC 2: NẾU HỢP LỆ -> LƯU VÉ VÀO POSTGRESQL
+            // BƯỚC 2: CHỐNG GỌI TRÙNG WEBHOOK (IDEMPOTENCY)
+            const existingTickets = await pool.query(
+                `SELECT id FROM Tickets WHERE booking_code = $1 OR booking_code LIKE $2 LIMIT 1`,
+                [booking_code, `${booking_code}-%`]
+            );
+            if (existingTickets.rows.length > 0) {
+                return res.status(200).json({
+                    message: "Giao dịch này đã được xác nhận trước đó!",
+                    booking_code: booking_code
+                });
+            }
+
+            // BƯỚC 3: LƯU VÉ VÀO POSTGRESQL
             const io = req.app.get('socketio');
             const createdTicketIds = [];
             const pricePerSeat = Math.round(Number(amount) / seatsList.length);
 
-            // Chỉ chấp nhận 'VietQR' hoặc 'Tiền mặt tại quầy' theo Check Constraint mới của CSDL
             const validPaymentMethod = (payment_method === 'Tiền mặt tại quầy') ? 'Tiền mặt tại quầy' : 'VietQR';
 
             for (const sId of seatsList) {
-                // Mỗi vé có booking_code duy nhất nếu đặt nhiều ghế
                 const ticketBookingCode = seatsList.length > 1 ? `${booking_code}-${sId}` : booking_code;
 
                 const insertTicket = await pool.query(
@@ -178,8 +188,7 @@ const paymentController = {
                 }
             }
 
-            // BƯỚC 3: XỬ LÝ ĐIỂM THƯỞNG
-            // Quy tắc: Mỗi 100đ thực trả sau giảm giá đổi được 1 điểm
+            // BƯỚC 4: XỬ LÝ ĐIỂM THƯỞNG
             const pointsDeducted = Math.max(0, parseInt(points_used, 10) || 0);
             const pointsEarned = validPaymentMethod === 'VietQR' ? Math.floor(Number(amount) / 100) : 0;
 

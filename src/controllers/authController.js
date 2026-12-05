@@ -255,9 +255,12 @@ const authController = {
                 if (redis && redis.get) {
                     storedOtp = await redis.get(`reset_otp:${cleanEmail}`);
                 }
-            } catch (redisErr) {}
+            } catch (redisErr) {
+                console.error("Lỗi đọc OTP từ Redis:", redisErr.message);
+                return res.status(500).json({ message: "Lỗi hệ thống xác thực OTP, vui lòng thử lại sau!" });
+            }
 
-            if (storedOtp && storedOtp.toString() !== otp.toString().trim()) {
+            if (!storedOtp || storedOtp.toString() !== otp.toString().trim()) {
                 return res.status(400).json({ message: "Mã OTP không chính xác hoặc đã hết hạn!" });
             }
 
@@ -305,7 +308,7 @@ const authController = {
             });
 
             const payload = ticket.getPayload();
-            const { email, name, picture, sub } = payload;
+            const { email, name, picture } = payload;
 
             if (!email) {
                 return res.status(400).json({ message: "Không tìm thấy email trong tài khoản Google này!" });

@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 const redis = require('../config/redis');
+const crypto = require('crypto');
 
 const SEAT_LOCK_TTL = Number(process.env.SEAT_LOCK_TTL_SECONDS) || 300;
 const VIP_SURCHARGE = Number(process.env.VIP_SEAT_SURCHARGE) || 15000;
@@ -171,7 +172,6 @@ const ticketController = {
                 [room_id, seatsList]
             );
 
-            const crypto = require('crypto');
             const randomCode = crypto.randomBytes(3).toString('hex').toUpperCase();
             const baseBookingCode = `POS${Date.now().toString().slice(-6)}${randomCode}`;
 
@@ -218,7 +218,7 @@ const ticketController = {
         }
     },
 
-    // 5. Tra cứu vé theo booking_code hoặc ID
+    // 5. Tra cứu vé theo booking_code hoặc ID (hỗ trợ cả đơn 1 ghế lẫn nhiều ghế)
     lookupTicket: async (req, res) => {
         try {
             const { code } = req.params;
@@ -237,30 +237,39 @@ const ticketController = {
                  JOIN Movies m ON s.movie_id = m.id
                  JOIN Rooms r ON s.room_id = r.id
                  LEFT JOIN Seats st ON t.seat_id = st.id
-                 WHERE t.booking_code ILIKE $1 OR t.id::text = $2
-                 ORDER BY t.id DESC`,
-                [cleanCode, cleanCode.replace(/^CINE-/i, '')]
+                 WHERE t.booking_code ILIKE $1 
+                    OR t.booking_code ILIKE $2 
+                    OR t.id::text = $3
+                 ORDER BY t.id ASC`,
+                [cleanCode, `${cleanCode}-%`, cleanCode.replace(/^CINE-/i, '')]
             );
 
             if (result.rows.length === 0) {
                 return res.status(404).json({ message: `Không tìm thấy vé nào với mã "${cleanCode}"!` });
             }
 
-            res.status(200).json({ ticket: result.rows[0] });
+            res.status(200).json({
+                ticket: result.rows[0],
+                tickets: result.rows
+            });
         } catch (error) {
             console.error("Lỗi tra cứu vé:", error);
             res.status(500).json({ message: "Lỗi máy chủ nội bộ" });
         }
     },
 
-    // 6. Xác nhận vé vào rạp
+    // 6. Xác nhận vé vào rạp (hỗ trợ cả vé lẻ lẫn toàn bộ ghế trong cùng mã đơn)
     verifyTicketEntry: async (req, res) => {
         try {
             const { id } = req.params;
+            const cleanId = id.trim();
+
             const result = await pool.query(
                 `UPDATE Tickets SET status = 'Đã xác nhận vào rạp' 
-                 WHERE (id::text = $1 OR booking_code ILIKE $1) AND status = 'Đã thanh toán' RETURNING *`,
-                [id]
+                 WHERE (id::text = $1 OR booking_code ILIKE $1 OR booking_code ILIKE $2) 
+                   AND status = 'Đã thanh toán' 
+                 RETURNING *`,
+                [cleanId, `${cleanId}-%`]
             );
 
             if (result.rows.length === 0) {
@@ -268,8 +277,9 @@ const ticketController = {
             }
 
             res.status(200).json({
-                message: "Xác nhận khách vào rạp thành công!",
-                ticket: result.rows[0]
+                message: `Xác nhận ${result.rows.length} vé vào rạp thành công!`,
+                ticket: result.rows[0],
+                tickets: result.rows
             });
         } catch (error) {
             console.error("Lỗi xác nhận vé:", error);
