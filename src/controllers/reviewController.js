@@ -149,13 +149,13 @@ exports.createOrUpdateReview = async (req, res) => {
         // Bước 4: Thực hiện INSERT hoặc UPDATE
         const upsertRes = await pool.query(
             `INSERT INTO public.reviews (user_id, movie_id, rating, content, is_spoiler, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+             VALUES ($1, $2, $3, $4, $5, (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp, (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp)
              ON CONFLICT (user_id, movie_id)
              DO UPDATE SET
                 rating = EXCLUDED.rating,
                 content = EXCLUDED.content,
                 is_spoiler = EXCLUDED.is_spoiler,
-                updated_at = CURRENT_TIMESTAMP
+                updated_at = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp
              RETURNING *`,
             [userId, movie_id, numericRating, content.trim(), isSpoiler]
         );
@@ -257,7 +257,7 @@ exports.createReviewComment = async (req, res) => {
 
         const insertRes = await pool.query(
             `INSERT INTO public.review_comments (review_id, user_id, parent_id, content, is_spoiler, created_at)
-             VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+             VALUES ($1, $2, $3, $4, $5, (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp)
              RETURNING *`,
             [reviewId, userId, validParentId, content.trim(), isSpoiler]
         );

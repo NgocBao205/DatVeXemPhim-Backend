@@ -89,8 +89,8 @@ const authController = {
             const password_hash = await bcrypt.hash(password, salt);
 
             const newUser = await pool.query(
-                `INSERT INTO Users (full_name, email, password_hash, phone, date_of_birth, avatar_url, loyalty_points, role, status) 
-                 VALUES ($1, $2, $3, $4, $5, NULL, 0, 'Customer', 'Active') 
+                `INSERT INTO Users (full_name, email, password_hash, phone, date_of_birth, avatar_url, loyalty_points, role, status, created_at) 
+                 VALUES ($1, $2, $3, $4, $5, NULL, 0, 'Customer', 'Active', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp) 
                  RETURNING id, full_name, email, phone, date_of_birth, loyalty_points, role`,
                 [full_name.trim(), cleanEmail, password_hash, cleanPhone, date_of_birth]
             );
@@ -148,7 +148,7 @@ const authController = {
                 });
             }
 
-            await pool.query('UPDATE Users SET last_login = CURRENT_TIMESTAMP WHERE id = $1', [currentUser.id]);
+            await pool.query("UPDATE Users SET last_login = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp WHERE id = $1", [currentUser.id]);
 
             const token = jwt.sign(
                 { id: currentUser.id, role: currentUser.role }, 
@@ -324,8 +324,8 @@ const authController = {
                 const password_hash = await bcrypt.hash(randomPass, salt);
 
                 const insertRes = await pool.query(
-                    `INSERT INTO Users (full_name, email, password_hash, avatar_url, role, status)
-                     VALUES ($1, $2, $3, $4, 'Customer', 'Active')
+                    `INSERT INTO Users (full_name, email, password_hash, avatar_url, role, status, created_at)
+                     VALUES ($1, $2, $3, $4, 'Customer', 'Active', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp)
                      RETURNING id, full_name, email, phone, date_of_birth, avatar_url, loyalty_points, role`,
                     [name || 'Thành viên Google', cleanEmail, password_hash, picture || null]
                 );
@@ -341,7 +341,7 @@ const authController = {
                 }
             }
 
-            await pool.query('UPDATE Users SET last_login = CURRENT_TIMESTAMP WHERE id = $1', [user.id]);
+            await pool.query("UPDATE Users SET last_login = (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp WHERE id = $1", [user.id]);
 
             const token = jwt.sign(
                 { id: user.id, role: user.role },

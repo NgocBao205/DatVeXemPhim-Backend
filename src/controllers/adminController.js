@@ -14,7 +14,7 @@ const adminController = {
                 "SELECT COALESCE(SUM(total_price), 0) as total_revenue FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp - INTERVAL '30 days'"
             );
             const ticketsRes = await pool.query(
-                "SELECT COUNT(*) as total_tickets FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp - INTERVAL '30 days'"
+                "SELECT COUNT(*) as total_tickets, COUNT(DISTINCT user_id) as unique_buyers FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp - INTERVAL '30 days'"
             );
             const moviesRes = await pool.query(
                 "SELECT COUNT(*) as total_movies FROM Movies WHERE status = 'Đang chiếu'"
@@ -107,6 +107,7 @@ const adminController = {
                 kpi: {
                     totalRevenue: parseFloat(revenueRes.rows[0].total_revenue) || 0,
                     totalTickets: parseInt(ticketsRes.rows[0].total_tickets) || 0,
+                    uniqueBuyers: parseInt(ticketsRes.rows[0].unique_buyers) || 0,
                     activeMovies: parseInt(moviesRes.rows[0].total_movies) || 0,
                     totalUsers: parseInt(usersRes.rows[0].total_users) || 0,
                 },
