@@ -3,6 +3,23 @@ const pool = require('../config/db');
 const CLEANING_MINUTES = Number(process.env.SHOWTIME_CLEANING_MINUTES) || 30;
 const DEFAULT_TICKET_PRICE = Number(process.env.DEFAULT_TICKET_PRICE) || 75000;
 
+// Parse chuỗi thời gian đầu vào; nếu không có timezone thì mặc định là giờ Việt Nam (+07:00)
+const parseVNDate = (input) => {
+    if (input instanceof Date) return input;
+    const str = String(input).trim();
+    const hasTimezone = /(Z|[+-]\d{2}:?\d{2})$/i.test(str);
+    const normalized = hasTimezone ? str : `${str.replace(' ', 'T')}+07:00`;
+    return new Date(normalized);
+};
+
+// Chuyển Date sang chuỗi 'YYYY-MM-DD HH:mm:ss' theo giờ Việt Nam (+07:00) để lưu nhất quán vào DB
+const toVNTimestampString = (date) => {
+    const vnTime = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+    return vnTime.toISOString().slice(0, 19).replace('T', ' ');
+};
+
+const formatVNDateTime = (date) => date.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+
 const showtimeController = {
     // 1. Lấy danh sách suất chiếu cho 1 bộ phim
     getShowtimesByMovie: async (req, res) => {
@@ -175,8 +192,10 @@ const showtimeController = {
             }
 
             const targetRoomId = room_id || currentSt.room_id;
-            const targetStartTime = start_time ? new Date(start_time) : new Date(currentSt.start_time);
+            const targetStartTime = start_time ? parseVNDate(start_time) : new Date(currentSt.start_time);
             const targetEndTime = new Date(targetStartTime.getTime() + (currentSt.duration + CLEANING_MINUTES) * 60000);
+            const targetStartStr = toVNTimestampString(targetStartTime);
+            const targetEndStr = toVNTimestampString(targetEndTime);
 
             // Kiểm tra đụng lịch nếu có đổi giờ hoặc đổi phòng
             if (start_time || room_id) {
@@ -187,7 +206,7 @@ const showtimeController = {
                      AND status != 'Hủy'
                      AND start_time < $4 
                      AND end_time > $3`,
-                    [targetRoomId, id, targetStartTime, targetEndTime]
+                    [targetRoomId, id, targetStartStr, targetEndStr]
                 );
 
                 if (overlapCheck.rows.length > 0) {
@@ -205,7 +224,7 @@ const showtimeController = {
                      base_price = COALESCE($4, base_price),
                      status = COALESCE($5, status)
                  WHERE id = $6 RETURNING *`,
-                [targetRoomId, targetStartTime, targetEndTime, base_price, status, id]
+                [targetRoomId, targetStartStr, targetEndStr, base_price, status, id]
             );
 
             res.status(200).json({
@@ -277,18 +296,20 @@ const showtimeController = {
             const insertedShowtimes = [];
 
             for (const startTimeStr of start_times) {
-                const start_time = new Date(startTimeStr);
+                const start_time = parseVNDate(startTimeStr);
 
                 if (isNaN(start_time.getTime())) {
                     throw new Error(`Định dạng thời gian không hợp lệ: ${startTimeStr}`);
                 }
 
                 if (start_time < new Date()) {
-                    throw new Error(`Không thể xếp lịch trong quá khứ: ${start_time.toLocaleString('vi-VN')}`);
+                    throw new Error(`Không thể xếp lịch trong quá khứ: ${formatVNDateTime(start_time)}`);
                 }
                 
                 // Giờ kết thúc = Giờ bắt đầu + Thời lượng phim + 30 phút vệ sinh rạp
                 const end_time = new Date(start_time.getTime() + (duration + CLEANING_MINUTES) * 60000); 
+                const startTimeVN = toVNTimestampString(start_time);
+                const endTimeVN = toVNTimestampString(end_time);
 
                 // Thuật toán Overlap Detection:
                 const overlapCheck = await client.query(
@@ -297,17 +318,17 @@ const showtimeController = {
                      AND status != 'Hủy'
                      AND start_time < $3 
                      AND end_time > $2`,
-                    [room_id, start_time, end_time]
+                    [room_id, startTimeVN, endTimeVN]
                 );
 
                 if (overlapCheck.rows.length > 0) {
-                    throw new Error(`Phòng chiếu đã bị kẹt lịch vào khung giờ: ${start_time.toLocaleString('vi-VN')}`);
+                    throw new Error(`Phòng chiếu đã bị kẹt lịch vào khung giờ: ${formatVNDateTime(start_time)}`);
                 }
 
                 const insertRes = await client.query(
                     `INSERT INTO Showtimes (movie_id, room_id, start_time, end_time, base_price, status) 
                      VALUES ($1, $2, $3, $4, $5, 'Sắp chiếu') RETURNING id, start_time, end_time`,
-                    [movie_id, room_id, start_time, end_time, base_price || DEFAULT_TICKET_PRICE]
+                    [movie_id, room_id, startTimeVN, endTimeVN, base_price || DEFAULT_TICKET_PRICE]
                 );
                 
                 insertedShowtimes.push(insertRes.rows[0]);
