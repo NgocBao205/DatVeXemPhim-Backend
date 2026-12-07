@@ -56,8 +56,8 @@ const favoriteController = {
 
             // Bước 2: Chưa thích -> Thêm vào yêu thích, bỏ qua nếu trùng khóa do request đồng thời
             await pool.query(
-                `INSERT INTO Favorite_Movies (user_id, movie_id) 
-                 VALUES ($1, $2) 
+                `INSERT INTO Favorite_Movies (user_id, movie_id, created_at) 
+                 VALUES ($1, $2, (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp) 
                  ON CONFLICT (user_id, movie_id) DO NOTHING`,
                 [userId, movieId]
             );
