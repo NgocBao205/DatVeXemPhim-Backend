@@ -112,7 +112,8 @@ const ticketController = {
             const user_id = req.user.id;
             const result = await pool.query(
                 `SELECT t.id, t.booking_code, t.total_price, t.payment_method, t.status, t.created_at,
-                        s.start_time, s.end_time,
+                        TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
+                        TO_CHAR(s.end_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as end_time,
                         m.title as movie_title, m.poster_url, m.duration,
                         r.name as room_name,
                         st.row_letter, st.seat_number, st.type as seat_type
@@ -227,7 +228,8 @@ const ticketController = {
             const result = await pool.query(
                 `SELECT t.id, t.booking_code, t.total_price, t.payment_method, t.status, t.created_at,
                         u.full_name as customer_name, u.email as customer_email, u.phone as customer_phone,
-                        s.start_time, s.end_time,
+                        TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
+                        TO_CHAR(s.end_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as end_time,
                         m.title as movie_title, m.poster_url, m.duration,
                         r.name as room_name,
                         st.row_letter, st.seat_number, st.type as seat_type

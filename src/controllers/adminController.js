@@ -7,12 +7,12 @@ const adminController = {
     // 1. Thống kê toàn diện hệ thống + Dữ liệu biểu đồ + Đơn hàng gần nhất + Suất chiếu từ hôm nay trở đi
     getStats: async (req, res) => {
         try {
-            // KPI Cards
+            // KPI Cards (Doanh thu & Vé bán ra trong 30 ngày qua)
             const revenueRes = await pool.query(
-                "SELECT COALESCE(SUM(total_price), 0) as total_revenue FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')"
+                "SELECT COALESCE(SUM(total_price), 0) as total_revenue FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= NOW() - INTERVAL '30 days'"
             );
             const ticketsRes = await pool.query(
-                "SELECT COUNT(*) as total_tickets FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')"
+                "SELECT COUNT(*) as total_tickets FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= NOW() - INTERVAL '30 days'"
             );
             const moviesRes = await pool.query(
                 "SELECT COUNT(*) as total_movies FROM Movies WHERE status = 'Đang chiếu'"
@@ -21,17 +21,17 @@ const adminController = {
                 "SELECT COUNT(*) as total_users FROM Users"
             );
 
-            // 7 Ngày qua
+            // 7 Ngày qua (theo giờ Việt Nam)
             const chart7DaysRes = await pool.query(`
                 SELECT 
                     TO_CHAR(days.day, 'DD/MM') as date_label,
                     COALESCE(SUM(t.total_price), 0) as revenue,
                     COUNT(t.id) as ticket_count
                 FROM (
-                    SELECT CURRENT_DATE - i AS day
+                    SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - i AS day
                     FROM generate_series(6, 0, -1) AS i
                 ) days
-                LEFT JOIN Tickets t ON DATE(t.created_at) = days.day AND t.status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
+                LEFT JOIN Tickets t ON (t.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day AND t.status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
                 GROUP BY days.day
                 ORDER BY days.day ASC
             `);
@@ -76,7 +76,7 @@ const adminController = {
                     m.title as movie_title, 
                     r.name as room_name, 
                     r.capacity,
-                    s.start_time,
+                    TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
                     COUNT(t.id) as booked_seats
                 FROM Showtimes s
                 JOIN Movies m ON s.movie_id = m.id
@@ -284,7 +284,7 @@ const adminController = {
                     m.title as movie_title,
                     m.poster_url,
                     r.name as room_name,
-                    s.start_time
+                    TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time
                 FROM Tickets t
                 JOIN Showtimes s ON t.showtime_id = s.id
                 JOIN Movies m ON s.movie_id = m.id
@@ -389,7 +389,7 @@ const adminController = {
                     m.title as movie_title,
                     m.poster_url,
                     r.name as room_name,
-                    s.start_time
+                    TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time
                 FROM Tickets t
                 JOIN Users u ON t.user_id = u.id
                 JOIN Showtimes s ON t.showtime_id = s.id
