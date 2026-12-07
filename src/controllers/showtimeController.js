@@ -26,7 +26,10 @@ const showtimeController = {
         try {
             const { movieId } = req.params;
             const result = await pool.query(
-                `SELECT s.*, r.name as room_name, r.capacity, m.title as movie_title, m.duration, m.poster_url
+                `SELECT s.*,
+                        TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
+                        TO_CHAR(s.end_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as end_time,
+                        r.name as room_name, r.capacity, m.title as movie_title, m.duration, m.poster_url
                  FROM Showtimes s
                  JOIN Rooms r ON s.room_id = r.id
                  JOIN Movies m ON s.movie_id = m.id
@@ -48,7 +51,9 @@ const showtimeController = {
 
             let query = `
                 SELECT 
-                    s.*, 
+                    s.*,
+                    TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
+                    TO_CHAR(s.end_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as end_time,
                     r.name as room_name, 
                     r.capacity, 
                     m.title as movie_title, 
@@ -87,7 +92,7 @@ const showtimeController = {
                 query += ` WHERE ${conditions.join(' AND ')}`;
             }
 
-            query += ` GROUP BY s.id, r.name, r.capacity, m.title, m.poster_url, m.duration ORDER BY s.start_time DESC`;
+            query += ` GROUP BY s.id, r.name, r.capacity, m.title, m.poster_url, m.duration ORDER BY s.start_time ASC`;
 
             if (all !== 'true') {
                 const countRes = await pool.query(`SELECT COUNT(*) FROM (${query}) as total_count`, values);
@@ -125,7 +130,10 @@ const showtimeController = {
             const { id } = req.params;
 
             const showtimeRes = await pool.query(
-                `SELECT s.*, r.name as room_name, r.capacity, m.title as movie_title, m.poster_url, m.duration
+                `SELECT s.*,
+                        TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
+                        TO_CHAR(s.end_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as end_time,
+                        r.name as room_name, r.capacity, m.title as movie_title, m.poster_url, m.duration
                  FROM Showtimes s
                  JOIN Rooms r ON s.room_id = r.id
                  JOIN Movies m ON s.movie_id = m.id
