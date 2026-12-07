@@ -7,6 +7,8 @@ const adminController = {
     // 1. Thống kê toàn diện hệ thống + Dữ liệu biểu đồ + Đơn hàng gần nhất + Suất chiếu từ hôm nay trở đi
     getStats: async (req, res) => {
         try {
+            const rawDays = parseInt(req.query.days, 10);
+            const chartDays = [7, 14, 30].includes(rawDays) ? rawDays : 7;
             // KPI Cards (Doanh thu & Vé bán ra trong 30 ngày qua theo giờ Việt Nam)
             const revenueRes = await pool.query(
                 "SELECT COALESCE(SUM(total_price), 0) as total_revenue FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp - INTERVAL '30 days'"
@@ -21,7 +23,7 @@ const adminController = {
                 "SELECT COUNT(*) as total_users FROM Users"
             );
 
-            // 7 Ngày qua (theo giờ Việt Nam)
+            // N ngày qua (7, 14 hoặc 30 ngày theo giờ Việt Nam)
             const chart7DaysRes = await pool.query(`
                 SELECT 
                     TO_CHAR(days.day, 'DD/MM') as date_label,
@@ -29,14 +31,27 @@ const adminController = {
                     COUNT(t.id) as ticket_count
                 FROM (
                     SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - i AS day
-                    FROM generate_series(6, 0, -1) AS i
+                    FROM generate_series($1::int - 1, 0, -1) AS i
                 ) days
                 LEFT JOIN Tickets t ON DATE(t.created_at) = days.day AND t.status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
                 GROUP BY days.day
                 ORDER BY days.day ASC
+            `, [chartDays]);
+
+            // Doanh thu theo phương thức thanh toán (30 ngày qua)
+            const paymentBreakdownRes = await pool.query(`
+                SELECT 
+                    COALESCE(payment_method, 'Khác') as payment_method,
+                    COALESCE(SUM(total_price), 0) as revenue,
+                    COUNT(id) as ticket_count
+                FROM Tickets
+                WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
+                  AND created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp - INTERVAL '30 days'
+                GROUP BY payment_method
+                ORDER BY revenue DESC
             `);
 
-            // Tỷ lệ doanh thu theo phim đang chiếu
+            // Tỷ lệ doanh thu theo phim đang chiếu (lấy toàn bộ để hỗ trợ xem mở rộng)
             const movieRevenueRes = await pool.query(`
                 SELECT 
                     m.title,
@@ -48,7 +63,6 @@ const adminController = {
                 WHERE m.status = 'Đang chiếu'
                 GROUP BY m.id, m.title
                 ORDER BY revenue DESC
-                LIMIT 5
             `);
 
             // 5 Đơn đặt vé mới nhất
@@ -97,7 +111,9 @@ const adminController = {
                     totalUsers: parseInt(usersRes.rows[0].total_users) || 0,
                 },
                 chart7Days: chart7DaysRes.rows,
-                movieRevenue: movieRevenueRes.rows,
+                movieRevenue: movieRevenueRes.rows.slice(0, 5),
+                allMovieRevenue: movieRevenueRes.rows,
+                paymentBreakdown: paymentBreakdownRes.rows,
                 recentTickets: recentTicketsRes.rows,
                 nextShowtimes: nextShowtimesRes.rows
             });
