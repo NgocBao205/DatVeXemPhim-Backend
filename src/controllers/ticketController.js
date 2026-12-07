@@ -111,7 +111,8 @@ const ticketController = {
         try {
             const user_id = req.user.id;
             const result = await pool.query(
-                `SELECT t.id, t.booking_code, t.total_price, t.payment_method, t.status, t.created_at,
+                `SELECT t.id, t.booking_code, t.total_price, t.payment_method, t.status,
+                        TO_CHAR(t.created_at, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as created_at,
                         TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
                         TO_CHAR(s.end_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as end_time,
                         m.title as movie_title, m.poster_url, m.duration,
@@ -192,8 +193,8 @@ const ticketController = {
                 const ticketBookingCode = seatsList.length > 1 ? `${baseBookingCode}-${sId}` : baseBookingCode;
 
                 const ticketRes = await pool.query(
-                    `INSERT INTO Tickets (booking_code, user_id, showtime_id, seat_id, total_price, payment_method, status)
-                     VALUES ($1, $2, $3, $4, $5, $6, 'Đã xác nhận vào rạp') RETURNING *`,
+                    `INSERT INTO Tickets (booking_code, user_id, showtime_id, seat_id, total_price, payment_method, status, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, 'Đã xác nhận vào rạp', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp) RETURNING *`,
                     [ticketBookingCode, staff_id, showtime_id, sId, seatPrice, validPaymentMethod]
                 );
                 createdTickets.push(ticketRes.rows[0]);
@@ -226,7 +227,8 @@ const ticketController = {
             const cleanCode = code.trim();
 
             const result = await pool.query(
-                `SELECT t.id, t.booking_code, t.total_price, t.payment_method, t.status, t.created_at,
+                `SELECT t.id, t.booking_code, t.total_price, t.payment_method, t.status,
+                        TO_CHAR(t.created_at, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as created_at,
                         u.full_name as customer_name, u.email as customer_email, u.phone as customer_phone,
                         TO_CHAR(s.start_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as start_time,
                         TO_CHAR(s.end_time, 'YYYY-MM-DD"T"HH24:MI:SS+07:00') as end_time,

@@ -169,8 +169,8 @@ const paymentController = {
                 const ticketBookingCode = seatsList.length > 1 ? `${booking_code}-${sId}` : booking_code;
 
                 const insertTicket = await pool.query(
-                    `INSERT INTO Tickets (booking_code, user_id, showtime_id, seat_id, total_price, payment_method, status) 
-                     VALUES ($1, $2, $3, $4, $5, $6, 'Đã thanh toán') RETURNING id`,
+                    `INSERT INTO Tickets (booking_code, user_id, showtime_id, seat_id, total_price, payment_method, status, created_at) 
+                     VALUES ($1, $2, $3, $4, $5, $6, 'Đã thanh toán', (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp) RETURNING id`,
                     [ticketBookingCode, user_id, showtime_id, sId, pricePerSeat, validPaymentMethod]
                 );
                 createdTicketIds.push(insertTicket.rows[0].id);

@@ -7,12 +7,12 @@ const adminController = {
     // 1. Thống kê toàn diện hệ thống + Dữ liệu biểu đồ + Đơn hàng gần nhất + Suất chiếu từ hôm nay trở đi
     getStats: async (req, res) => {
         try {
-            // KPI Cards (Doanh thu & Vé bán ra trong 30 ngày qua)
+            // KPI Cards (Doanh thu & Vé bán ra trong 30 ngày qua theo giờ Việt Nam)
             const revenueRes = await pool.query(
-                "SELECT COALESCE(SUM(total_price), 0) as total_revenue FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= NOW() - INTERVAL '30 days'"
+                "SELECT COALESCE(SUM(total_price), 0) as total_revenue FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp - INTERVAL '30 days'"
             );
             const ticketsRes = await pool.query(
-                "SELECT COUNT(*) as total_tickets FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= NOW() - INTERVAL '30 days'"
+                "SELECT COUNT(*) as total_tickets FROM Tickets WHERE status IN ('Đã thanh toán', 'Đã xác nhận vào rạp') AND created_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::timestamp - INTERVAL '30 days'"
             );
             const moviesRes = await pool.query(
                 "SELECT COUNT(*) as total_movies FROM Movies WHERE status = 'Đang chiếu'"
@@ -31,7 +31,7 @@ const adminController = {
                     SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - i AS day
                     FROM generate_series(6, 0, -1) AS i
                 ) days
-                LEFT JOIN Tickets t ON (t.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = days.day AND t.status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
+                LEFT JOIN Tickets t ON DATE(t.created_at) = days.day AND t.status IN ('Đã thanh toán', 'Đã xác nhận vào rạp')
                 GROUP BY days.day
                 ORDER BY days.day ASC
             `);
